@@ -41,6 +41,14 @@
         </div>
     </header>
 
+    <div id="room-status-banner" class="room-status-banner hidden">
+        <span id="room-banner-text">房號: ------ · 等待玩家加入中...</span>
+        <div class="room-banner-actions">
+            <button type="button" id="banner-copy-code-btn" class="banner-btn">📋 複製房號</button>
+            <button type="button" id="banner-leave-btn" class="banner-btn danger">離開房間</button>
+        </div>
+    </div>
+
     <main id="arena-shell">
         <div id="arena">
             <!-- PLAYER 1 -->
@@ -49,10 +57,12 @@
                 <div class="winner-trophy hidden" id="p1-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
                     <span class="player-role-tag" id="p1-role-tag">本機</span>
+                    <span class="player-top-name" id="p1-top-name">玩家 1</span>
                 </div>
                 <div class="player-core" id="p1-core">
                     <div class="core-ring"></div>
-                    <div class="core-label" id="p1-core-label">P1</div>
+                    <img class="core-avatar" id="p1-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p1" alt="玩家 1 頭像">
+                    <div class="core-label hidden" id="p1-core-label">P1</div>
                 </div>
                 <div class="player-label" id="p1-label">玩家 1</div>
                 <div class="hud-widgets">
@@ -78,10 +88,12 @@
                 <div class="winner-trophy hidden" id="p2-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
                     <span class="player-role-tag" id="p2-role-tag">本機</span>
+                    <span class="player-top-name" id="p2-top-name">玩家 2</span>
                 </div>
                 <div class="player-core" id="p2-core">
                     <div class="core-ring"></div>
-                    <div class="core-label" id="p2-core-label">P2</div>
+                    <img class="core-avatar" id="p2-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p2" alt="玩家 2 頭像">
+                    <div class="core-label hidden" id="p2-core-label">P2</div>
                 </div>
                 <div class="player-label" id="p2-label">玩家 2</div>
                 <div class="hud-widgets">
@@ -107,10 +119,12 @@
                 <div class="winner-trophy hidden" id="p3-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
                     <span class="player-role-tag" id="p3-role-tag">本機</span>
+                    <span class="player-top-name" id="p3-top-name">玩家 3</span>
                 </div>
                 <div class="player-core" id="p3-core">
                     <div class="core-ring"></div>
-                    <div class="core-label" id="p3-core-label">P3</div>
+                    <img class="core-avatar" id="p3-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p3" alt="玩家 3 頭像">
+                    <div class="core-label hidden" id="p3-core-label">P3</div>
                 </div>
                 <div class="player-label" id="p3-label">玩家 3</div>
                 <div class="hud-widgets">
@@ -136,10 +150,12 @@
                 <div class="winner-trophy hidden" id="p4-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
                     <span class="player-role-tag" id="p4-role-tag">本機</span>
+                    <span class="player-top-name" id="p4-top-name">玩家 4</span>
                 </div>
                 <div class="player-core" id="p4-core">
                     <div class="core-ring"></div>
-                    <div class="core-label" id="p4-core-label">P4</div>
+                    <img class="core-avatar" id="p4-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p4" alt="玩家 4 頭像">
+                    <div class="core-label hidden" id="p4-core-label">P4</div>
                 </div>
                 <div class="player-label" id="p4-label">玩家 4</div>
                 <div class="hud-widgets">
@@ -191,10 +207,12 @@
         <h1>時間到</h1>
         <div id="winner-text">玩家 1 獲勝!</div>
         <div id="auto-restart-hint"></div>
-        <button id="restart-btn"
-            style="background:white; color:black; padding:15px 40px; border:none; font-size:1.5rem; cursor:pointer; font-family:'Orbitron', 'Noto Sans TC', sans-serif;">再玩一次</button>
-        <button id="re-pair-btn"
-            style="background:#1f2937; color:#facc15; padding:12px 30px; border:none; font-size:1rem; cursor:pointer; margin-left:12px; font-family:'Orbitron','Noto Sans TC',sans-serif;">重新配對跳繩</button>
+        <div class="end-btn-row">
+            <button id="restart-btn"
+                style="background:white; color:black; padding:14px 32px; border:none; font-size:1.25rem; cursor:pointer; font-family:'Orbitron', 'Noto Sans TC', sans-serif; font-weight:700;">再玩一次</button>
+            <button id="re-pair-btn"
+                style="background:#1f2937; color:#facc15; padding:12px 24px; border:none; font-size:1rem; cursor:pointer; font-family:'Orbitron','Noto Sans TC',sans-serif;">重新配對跳繩</button>
+        </div>
     </div>
 
     <!-- ONLINE LOBBY MODAL -->
@@ -202,31 +220,28 @@
         <div class="ready-box lobby-box">
             <div class="lobby-header">
                 <div>
-                    <h3 id="lobby-title" style="margin:0;">🌐 雲端多人連線大廳</h3>
-                    <div id="lobby-subtitle" class="settings-subtitle" style="margin-bottom:0;">連接 EduSports Game Server，與各地玩家同場競技。</div>
+                    <h3 id="lobby-title" style="margin:0;">🌐 跳繩對戰大廳</h3>
+                    <div id="lobby-subtitle" class="settings-subtitle" style="margin-bottom:0;">選好人數與名字，就可以開新房間或輸入房號加入比賽！</div>
                 </div>
                 <button type="button" id="lobby-close-btn" class="modal-close-x">✕</button>
             </div>
 
-            <!-- Server Connection Row -->
+            <!-- Local Players Count & Name Row -->
             <div class="lobby-section">
-                <label class="lobby-label" for="lobby-server-url" id="lobby-server-label">伺服器位址 (Server URL)</label>
-                <div class="lobby-row">
-                    <input type="url" id="lobby-server-url" class="lobby-input" value="https://ridgerealm.com/games-server" placeholder="https://ridgerealm.com/games-server">
-                    <button type="button" id="lobby-connect-btn" class="ble-btn lobby-primary-btn">連線</button>
-                    <button type="button" id="lobby-keyboard-btn" class="ble-btn lobby-secondary-btn" title="啟用鍵盤模擬本機裝置">⌨️ 模擬裝置</button>
+                <div class="lobby-row" style="justify-content:space-between; margin-bottom:8px;">
+                    <span class="lobby-label" id="lobby-players-label" style="margin-bottom:0;">1️⃣ 這台電腦有幾個人要跳？</span>
+                    <div class="lobby-count-selector" id="lobby-count-selector">
+                        <button type="button" class="lobby-count-btn" data-lobby-count="1">1人</button>
+                        <button type="button" class="lobby-count-btn active" data-lobby-count="2">2人</button>
+                        <button type="button" class="lobby-count-btn" data-lobby-count="3">3人</button>
+                        <button type="button" class="lobby-count-btn" data-lobby-count="4">4人</button>
+                    </div>
                 </div>
-                <div id="lobby-conn-meta" class="lobby-meta">尚未連線</div>
-            </div>
-
-            <!-- Local Players Name Row -->
-            <div class="lobby-section">
-                <div class="lobby-label" id="lobby-players-label">本機玩家名稱（依設定人數同步註冊）</div>
                 <div class="lobby-player-names">
-                    <input type="text" class="lobby-name-input" data-player-idx="1" id="p1-name-input" maxlength="20" placeholder="P1 暱稱">
-                    <input type="text" class="lobby-name-input" data-player-idx="2" id="p2-name-input" maxlength="20" placeholder="P2 暱稱">
-                    <input type="text" class="lobby-name-input" data-player-idx="3" id="p3-name-input" maxlength="20" placeholder="P3 暱稱">
-                    <input type="text" class="lobby-name-input" data-player-idx="4" id="p4-name-input" maxlength="20" placeholder="P4 暱稱">
+                    <input type="text" class="lobby-name-input" data-player-idx="1" id="p1-name-input" maxlength="20" placeholder="第 1 位名字">
+                    <input type="text" class="lobby-name-input" data-player-idx="2" id="p2-name-input" maxlength="20" placeholder="第 2 位名字">
+                    <input type="text" class="lobby-name-input hidden" data-player-idx="3" id="p3-name-input" maxlength="20" placeholder="第 3 位名字">
+                    <input type="text" class="lobby-name-input hidden" data-player-idx="4" id="p4-name-input" maxlength="20" placeholder="第 4 位名字">
                 </div>
             </div>
 
@@ -234,7 +249,13 @@
             <div class="lobby-section" id="lobby-room-actions">
                 <div class="lobby-split">
                     <div class="lobby-card">
-                        <div class="lobby-label" id="lobby-create-label">建立新房間</div>
+                        <div class="lobby-label" id="lobby-create-label">建立新房間（選擇本局時間）</div>
+                        <div class="lobby-duration-selector" id="lobby-duration-selector">
+                            <button type="button" class="lobby-duration-btn active" data-lobby-duration="30">30秒</button>
+                            <button type="button" class="lobby-duration-btn" data-lobby-duration="60">60秒</button>
+                            <button type="button" class="lobby-duration-btn" data-lobby-duration="90">90秒</button>
+                            <button type="button" class="lobby-duration-btn" data-lobby-duration="120">120秒</button>
+                        </div>
                         <div class="lobby-row">
                             <button type="button" id="lobby-create-room-btn" class="ble-btn lobby-primary-btn" style="flex:1;">＋ 建立房間</button>
                         </div>
@@ -276,9 +297,23 @@
                     <button type="button" id="lobby-refresh-rooms-btn" class="lobby-link-btn">↻ 重新整理</button>
                 </div>
                 <div id="lobby-rooms-list" class="lobby-rooms-list">
-                    <div class="lobby-empty">請先連線至伺服器</div>
+                    <div class="lobby-empty">正在搜尋開放中的房間...</div>
                 </div>
             </div>
+
+            <!-- Collapsible Advanced Settings (Teacher / Testing) -->
+            <details class="lobby-advanced">
+                <summary>🔧 進階設定（老師／練習測試用）</summary>
+                <div class="lobby-section" style="margin-top:8px;">
+                    <label class="lobby-label" for="lobby-server-url" id="lobby-server-label">伺服器位址 (Server URL)</label>
+                    <div class="lobby-row">
+                        <input type="url" id="lobby-server-url" class="lobby-input" value="https://ridgerealm.com/games-server" placeholder="https://ridgerealm.com/games-server">
+                        <button type="button" id="lobby-connect-btn" class="ble-btn lobby-primary-btn">重新連線</button>
+                        <button type="button" id="lobby-keyboard-btn" class="ble-btn lobby-secondary-btn" title="沒有實體跳繩時，用鍵盤測試">⌨️ 鍵盤模擬跳繩</button>
+                    </div>
+                    <div id="lobby-conn-meta" class="lobby-meta">自動連線中...</div>
+                </div>
+            </details>
         </div>
     </div>
 
@@ -325,7 +360,7 @@
                     </div>
 
                     <div class="settings-group">
-                        <label id="duration-label" style="display:block; font-size:0.9rem; color:#aaa; margin-bottom:8px;">⏱️ 遊戲時間</label>
+                        <label id="duration-label" style="display:block; font-size:0.9rem; color:#aaa; margin-bottom:8px;">⏱️ 遊戲時間 <span id="duration-lock-hint" class="hidden" style="color:#facc15; font-size:0.78rem;"></span></label>
                         <div style="display:flex; align-items:center; gap:10px;">
                             <input type="range" id="time-slider-tab" min="20" max="180" step="10" value="30" style="flex:1;">
                             <div id="time-display-tab" style="min-width:70px; text-align:right; color:#facc15; font-weight:900;">30 秒</div>

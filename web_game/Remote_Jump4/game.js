@@ -173,6 +173,8 @@ const netStatusDot = document.getElementById('net-status-dot');
 const netStatusText = document.getElementById('net-status-text');
 const roomBadge = document.getElementById('room-badge');
 const roomBadgeText = document.getElementById('room-badge-text');
+const roomStatusBanner = document.getElementById('room-status-banner');
+const roomBannerText = document.getElementById('room-banner-text');
 const liveLeaderboard = document.getElementById('live-leaderboard');
 const leaderboardList = document.getElementById('leaderboard-list');
 
@@ -209,7 +211,9 @@ const t = (key, params = {}) => i18n.t(key, params);
 const getUI = (idx) => ({
     panel: document.getElementById(`p${idx}-panel`),
     roleTag: document.getElementById(`p${idx}-role-tag`),
+    topName: document.getElementById(`p${idx}-top-name`),
     core: document.getElementById(`p${idx}-core`),
+    avatar: document.getElementById(`p${idx}-avatar`),
     coreLabel: document.getElementById(`p${idx}-core-label`),
     label: document.getElementById(`p${idx}-label`),
     connStatus: document.getElementById(`p${idx}-conn-status`),
@@ -677,6 +681,51 @@ function refreshConnectionDisplays() {
     refreshStartButtonState();
 }
 
+function setSlotAvatar(ui, seed, fallbackText) {
+    if (ui.coreLabel) ui.coreLabel.textContent = fallbackText;
+    if (!ui.avatar) return;
+    const url = `https://api.dicebear.com/9.x/bottts/svg?seed=${encodeURIComponent(seed)}`;
+    if (ui.avatar.dataset.seed !== seed) {
+        ui.avatar.dataset.seed = seed;
+        ui.avatar.classList.remove('hidden');
+        if (ui.coreLabel) ui.coreLabel.classList.add('hidden');
+        ui.avatar.onerror = () => {
+            ui.avatar.classList.add('hidden');
+            if (ui.coreLabel) ui.coreLabel.classList.remove('hidden');
+        };
+        ui.avatar.src = url;
+    }
+}
+
+function renderPreMatchLeaderboard(roomPlayers) {
+    if (!leaderboardList || !liveLeaderboard) return;
+    const titleEl = document.getElementById('leaderboard-title');
+    if (titleEl) titleEl.textContent = `👥 房內玩家 (${roomPlayers.length}/12)`;
+
+    leaderboardList.innerHTML = '';
+    roomPlayers.forEach((entry, index) => {
+        const isLocal = PLAYER_INDICES.some((idx) => players[idx].sdkPlayerId === entry.playerId);
+        const row = document.createElement('div');
+        row.className = `leaderboard-item${isLocal ? ' is-local' : ''}`;
+
+        const rankEl = document.createElement('span');
+        rankEl.className = 'leaderboard-rank';
+        rankEl.textContent = `${index + 1}.`;
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'leaderboard-name';
+        nameEl.textContent = entry.displayName || entry.playerId;
+
+        const statusEl = document.createElement('span');
+        statusEl.className = 'leaderboard-score';
+        statusEl.style.color = entry.ready ? '#4ade80' : '#facc15';
+        statusEl.textContent = entry.ready ? '✅ 已準備' : '⏳ 等待中';
+
+        row.append(rankEl, nameEl, statusEl);
+        leaderboardList.appendChild(row);
+    });
+}
+
 // --- ARENA LAYOUT & ONLINE SLOTS ---
 function updateLayoutForPhase() {
     const activeLocalIndices = getActivePlayerIndices(targetPlayerCount);
@@ -700,26 +749,35 @@ function updateLayoutForPhase() {
             ui.panel.classList.remove('hidden');
 
             if (slot.kind === 'local') {
+                const name = slot.player.displayName || `玩家 ${slot.player.id}`;
                 if (ui.roleTag) {
                     ui.roleTag.textContent = '本機';
                     ui.roleTag.classList.remove('remote');
                 }
-                if (ui.coreLabel) ui.coreLabel.textContent = `P${slot.player.id}`;
-                if (ui.label) ui.label.textContent = slot.player.displayName || `玩家 ${slot.player.id}`;
+                if (ui.topName) ui.topName.textContent = name;
+                setSlotAvatar(ui, `local-${slot.player.id}-${name}`, `P${slot.player.id}`);
+                if (ui.label) ui.label.textContent = name;
                 if (ui.connectWidget) ui.connectWidget.classList.remove('hidden');
             } else {
+                const name = slot.player.displayName || '遠端玩家';
                 if (ui.roleTag) {
                     ui.roleTag.textContent = '☁️ 遠端';
                     ui.roleTag.classList.add('remote');
                 }
-                if (ui.coreLabel) ui.coreLabel.textContent = 'NET';
-                if (ui.label) ui.label.textContent = slot.player.displayName || '遠端玩家';
+                if (ui.topName) ui.topName.textContent = name;
+                setSlotAvatar(ui, `remote-${slot.player.playerId}-${name}`, 'NET');
+                if (ui.label) ui.label.textContent = name;
                 if (ui.connectWidget) ui.connectWidget.classList.add('hidden');
             }
         });
 
+        const nonSpecPlayers = (currentRoom.players || []).filter((p) => p.role !== 'SPECTATOR');
+        const showLeaderboard = overflowRemote.length > 0 || nonSpecPlayers.length > 4;
         if (liveLeaderboard) {
-            liveLeaderboard.classList.toggle('hidden', overflowRemote.length === 0 && (currentRoom.players?.length || 0) <= 4);
+            liveLeaderboard.classList.toggle('hidden', !showLeaderboard);
+            if (showLeaderboard && gamePhase !== GAME_PHASES.PLAYING && gamePhase !== GAME_PHASES.ENDED) {
+                renderPreMatchLeaderboard(nonSpecPlayers);
+            }
         }
     } else {
         activeArenaSlots = activeLocalIndices.map((idx) => ({ slotIdx: idx, kind: 'local', player: players[idx] }));
@@ -728,12 +786,14 @@ function updateLayoutForPhase() {
             if (!ui.panel) return;
             const isActive = activeLocalIndices.includes(idx);
             ui.panel.classList.toggle('hidden', !isActive);
+            const localName = players[idx].displayName || t('playerLabel', { index: idx });
             if (ui.roleTag) {
                 ui.roleTag.textContent = '本機';
                 ui.roleTag.classList.remove('remote');
             }
-            if (ui.coreLabel) ui.coreLabel.textContent = `P${idx}`;
-            if (ui.label) ui.label.textContent = players[idx].displayName || t('playerLabel', { index: idx });
+            if (ui.topName) ui.topName.textContent = localName;
+            setSlotAvatar(ui, `local-${idx}-${localName}`, `P${idx}`);
+            if (ui.label) ui.label.textContent = localName;
             if (ui.connectWidget) ui.connectWidget.classList.remove('hidden');
         });
         if (liveLeaderboard) liveLeaderboard.classList.add('hidden');
@@ -774,18 +834,28 @@ function refreshStartButtonState() {
             return;
         }
         startBtn.style.display = 'inline-block';
+        const playersInRoom = (currentRoom.players || []).filter((p) => p.role !== 'SPECTATOR');
         if (busy) {
             startBtn.disabled = true;
             startBtn.textContent = t('startPlaying');
             startBtn.style.animation = 'none';
         } else if (network.isHost()) {
-            const readyToStart = currentRoom.status === 'READY';
-            startBtn.disabled = !readyToStart;
-            startBtn.textContent = readyToStart ? '🚀 開始比賽' : '等待全員準備';
-            startBtn.style.animation = readyToStart ? 'pulse 1.5s infinite' : 'none';
+            if (playersInRoom.length < 2) {
+                startBtn.disabled = true;
+                startBtn.textContent = '⏳ 等待其他人加入';
+                startBtn.style.animation = 'none';
+            } else if (currentRoom.status !== 'READY') {
+                startBtn.disabled = true;
+                startBtn.textContent = '⏳ 等待全員準備';
+                startBtn.style.animation = 'none';
+            } else {
+                startBtn.disabled = false;
+                startBtn.textContent = '🚀 開始比賽';
+                startBtn.style.animation = 'pulse 1.5s infinite';
+            }
         } else {
             startBtn.disabled = false;
-            startBtn.textContent = '✓ 準備 / 大廳';
+            startBtn.textContent = '⏳ 等待房主開賽';
             startBtn.style.animation = 'none';
         }
         return;
@@ -849,6 +919,7 @@ function startLocalGame() {
     updateLayoutForPhase();
 
     if (bgMusic && !bgmMuted) {
+        bgMusic.currentTime = 0;
         bgMusic.volume = 0.45;
         bgMusic.play().catch(() => {});
     }
@@ -874,6 +945,7 @@ function startLocalGame() {
 function endLocalGame() {
     clearInterval(timerInterval);
     gamePhase = GAME_PHASES.ENDED;
+    if (bgMusic) bgMusic.pause();
     const activeIndices = getConnectedAndLoggedInIndices();
     activeIndices.forEach((idx) => sendToDevice(idx, 'set end\r\n'));
 
@@ -909,7 +981,26 @@ function showGameOverResult(scoreEntries, { useDisplayName = false } = {}) {
         winnerText.style.color = players[w.idx]?.color || '#facc15';
     }
 
+    const autoRestartHint = document.getElementById('auto-restart-hint');
+    if (playMode === PLAY_MODES.ONLINE && currentRoom) {
+        if (network.isHost()) {
+            restartBtn.style.display = 'inline-block';
+            restartBtn.textContent = '🔄 再比一次';
+            if (autoRestartHint) autoRestartHint.textContent = '要再用同一個房間比下一場嗎？';
+        } else {
+            restartBtn.style.display = 'none';
+            if (autoRestartHint) autoRestartHint.textContent = '⏳ 等待房主決定是否再比一次...';
+        }
+        if (rePairBtn) rePairBtn.textContent = '🚪 離開房間';
+    } else {
+        restartBtn.style.display = 'inline-block';
+        restartBtn.textContent = t('playAgain');
+        if (rePairBtn) rePairBtn.textContent = t('repairRope');
+        if (autoRestartHint) autoRestartHint.textContent = '';
+    }
+
     modal.style.display = 'flex';
+    updateRoomBadgeUI();
     refreshStartButtonState();
 }
 
@@ -986,31 +1077,37 @@ if (overlayBigStartBtn) {
 }
 
 restartBtn.addEventListener('click', async () => {
+    if (playMode === PLAY_MODES.ONLINE && currentRoom) {
+        if (!network.isHost()) return;
+        restartBtn.disabled = true;
+        try {
+            await network.resetRoom({ durationMs: getRoomDurationSeconds(currentRoom) * 1000 });
+            await network.setAllLocalPlayersReady(true);
+        } catch (err) {
+            alert(`無法重開賽局：${err.message}`);
+        } finally {
+            restartBtn.disabled = false;
+        }
+        return;
+    }
+
     modal.style.display = 'none';
     gamePhase = GAME_PHASES.SETUP;
     clearWinnerTrophies();
     resetScoreDisplays();
-
-    if (playMode === PLAY_MODES.ONLINE && currentRoom) {
-        if (network.isHost()) {
-            try {
-                await network.resetRoom({ durationMs: configuredDuration * 1000 });
-            } catch (err) {
-                console.warn('resetRoom failed:', err);
-            }
-        }
-        updateLayoutForPhase();
-        refreshStartButtonState();
-        return;
-    }
-
     if (timerEl) timerEl.textContent = formatTimer(configuredDuration);
+    updateRoomBadgeUI();
     updateLayoutForPhase();
     refreshStartButtonState();
 });
 
 if (rePairBtn) {
     rePairBtn.addEventListener('click', () => {
+        if (playMode === PLAY_MODES.ONLINE && currentRoom) {
+            modal.style.display = 'none';
+            lobbyLeaveRoomBtn?.click();
+            return;
+        }
         if (confirm(t('repairConfirm'))) {
             window.location.reload();
         }
@@ -1027,15 +1124,114 @@ function setNetworkStatusUI(state, text) {
     }
 }
 
+function getRoomDurationSeconds(room) {
+    const ms = Number(room?.config?.durationMs);
+    if (Number.isFinite(ms) && ms > 0) {
+        return Math.round(ms / 1000);
+    }
+    return configuredDuration;
+}
+
+function getRoomHostName(room) {
+    const list = room?.players || [];
+    const host = list.find((p) => p.playerId === room?.ownerPlayerId) || list[0];
+    return host?.displayName || '房主';
+}
+
+function syncLobbyCountButtons() {
+    document.querySelectorAll('.lobby-count-btn').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.lobbyCount) === targetPlayerCount);
+    });
+    PLAYER_INDICES.forEach((idx) => {
+        const inp = document.getElementById(`p${idx}-name-input`);
+        if (inp) inp.classList.toggle('hidden', idx > targetPlayerCount);
+    });
+}
+
+document.querySelectorAll('.lobby-count-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        const count = parseInt(btn.dataset.lobbyCount || '2', 10);
+        targetPlayerCount = count;
+        syncLobbyCountButtons();
+        if (playerCountSelect) playerCountSelect.value = String(count);
+        updateLayoutForPhase();
+        refreshStartButtonState();
+    });
+});
+
+function syncLobbyDurationButtons() {
+    document.querySelectorAll('.lobby-duration-btn').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.lobbyDuration) === configuredDuration);
+    });
+}
+
+document.querySelectorAll('.lobby-duration-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        const sec = parseInt(btn.dataset.lobbyDuration || '30', 10);
+        configuredDuration = sec;
+        syncLobbyDurationButtons();
+        if (timeSliderTab) timeSliderTab.value = String(sec);
+        if (timeDisplayTab) timeDisplayTab.textContent = t('durationSeconds', { value: sec });
+        if (timerEl && !currentRoom) timerEl.textContent = formatTimer(sec);
+    });
+});
+
 function updateRoomBadgeUI() {
-    if (!roomBadge || !roomBadgeText) return;
-    if (playMode === PLAY_MODES.ONLINE && currentRoom?.roomCode) {
-        roomBadge.classList.remove('hidden');
-        roomBadgeText.textContent = `房號: ${currentRoom.roomCode}`;
-    } else {
-        roomBadge.classList.add('hidden');
+    if (roomBadge && roomBadgeText) {
+        if (playMode === PLAY_MODES.ONLINE && currentRoom?.roomCode) {
+            roomBadge.classList.remove('hidden');
+            roomBadgeText.textContent = `房號: ${currentRoom.roomCode}`;
+        } else {
+            roomBadge.classList.add('hidden');
+        }
+    }
+
+    if (roomStatusBanner && roomBannerText) {
+        const showBanner = playMode === PLAY_MODES.ONLINE && currentRoom?.roomCode && gamePhase !== GAME_PHASES.PLAYING;
+        roomStatusBanner.classList.toggle('hidden', !showBanner);
+        roomStatusBanner.classList.remove('is-host', 'is-guest');
+
+        if (showBanner) {
+            const playersInRoom = (currentRoom.players || []).filter((p) => p.role !== 'SPECTATOR');
+            const readyCount = playersInRoom.filter((p) => p.ready).length;
+            const durSec = getRoomDurationSeconds(currentRoom);
+            const isHost = network.isHost();
+            roomStatusBanner.classList.add(isHost ? 'is-host' : 'is-guest');
+
+            if (isHost) {
+                let progress = `等待其他人加入中 (目前 ${playersInRoom.length} 人)`;
+                if (playersInRoom.length >= 2) {
+                    progress = currentRoom.status === 'READY'
+                        ? `目前 ${playersInRoom.length} 人 · 全員已就緒，請按上方「🚀 開始比賽」!`
+                        : `目前 ${playersInRoom.length} 人 · 等待準備 (${readyCount}/${playersInRoom.length})`;
+                }
+                roomBannerText.textContent = `👑 您是房間主人 · 房號 ${currentRoom.roomCode} · ⏱️ 本局 ${durSec} 秒 · ${progress}`;
+            } else {
+                const hostName = getRoomHostName(currentRoom);
+                if (gamePhase === GAME_PHASES.ENDED) {
+                    roomBannerText.textContent = `⏳ 比賽結束 · 等待房主 ${hostName} 決定是否繼續再玩一次...`;
+                } else {
+                    roomBannerText.textContent = `🎒 已加入房間 ${currentRoom.roomCode} · 👑 房主: ${hostName} · ⏱️ 本局 ${durSec} 秒 · 等待房主開始比賽...`;
+                }
+            }
+        }
     }
 }
+
+document.getElementById('banner-copy-code-btn')?.addEventListener('click', () => {
+    if (!currentRoom?.roomCode) return;
+    navigator.clipboard?.writeText(currentRoom.roomCode).then(() => {
+        const btn = document.getElementById('banner-copy-code-btn');
+        if (btn) {
+            btn.textContent = '✓ 已複製';
+            setTimeout(() => { btn.textContent = '📋 複製房號'; }, 1500);
+        }
+    }).catch(() => {});
+});
+
+document.getElementById('banner-leave-btn')?.addEventListener('click', () => {
+    lobbyLeaveRoomBtn?.click();
+});
 
 if (roomBadge) {
     roomBadge.addEventListener('click', () => {
@@ -1050,6 +1246,8 @@ if (roomBadge) {
 function openLobbyModal() {
     if (!lobbyModal) return;
     if (lobbyServerUrlInput) lobbyServerUrlInput.value = savedServerUrl;
+    syncLobbyCountButtons();
+    syncLobbyDurationButtons();
     PLAYER_INDICES.forEach((idx) => {
         const inp = document.getElementById(`p${idx}-name-input`);
         if (inp) inp.value = players[idx].displayName || `P${idx}`;
@@ -1147,22 +1345,40 @@ function renderOpenRoomsList(rooms) {
     }
 
     lobbyRoomsList.innerHTML = '';
+    const statusLabelMap = {
+        WAITING: '等待加入',
+        READY: '已就緒',
+        STARTING: '倒數中',
+        PLAYING: '比賽中',
+        FINISHED: '已結束',
+    };
     for (const r of rooms) {
         const item = document.createElement('div');
         item.className = 'lobby-room-item';
         const playerCount = (r.players || []).filter((p) => p.role !== 'SPECTATOR').length;
-        item.innerHTML = `
-            <div class="lobby-room-info">
-                <div class="lobby-room-code">${r.roomCode}</div>
-                <div class="lobby-room-sub">人數: ${playerCount}/${r.maxPlayers} · 狀態: ${r.status}</div>
-            </div>
-        `;
+        const durSec = getRoomDurationSeconds(r);
+        const hostName = getRoomHostName(r);
+        const statusText = statusLabelMap[r.status] || r.status;
+
+        const infoDiv = document.createElement('div');
+        infoDiv.className = 'lobby-room-info';
+
+        const codeDiv = document.createElement('div');
+        codeDiv.className = 'lobby-room-code';
+        codeDiv.textContent = `${r.roomCode} · ⏱️ ${durSec} 秒`;
+
+        const subDiv = document.createElement('div');
+        subDiv.className = 'lobby-room-sub';
+        subDiv.textContent = `👑 房主: ${hostName} · 人數: ${playerCount}/${r.maxPlayers} · ${statusText}`;
+
+        infoDiv.append(codeDiv, subDiv);
+
         const joinBtn = document.createElement('button');
         joinBtn.type = 'button';
         joinBtn.className = 'ble-btn lobby-primary-btn';
         joinBtn.textContent = '加入';
         joinBtn.addEventListener('click', () => handleJoinRoom(r.roomCode));
-        item.appendChild(joinBtn);
+        item.append(infoDiv, joinBtn);
         lobbyRoomsList.appendChild(item);
     }
 }
@@ -1212,9 +1428,12 @@ async function handleCreateRoom() {
             durationMs: configuredDuration * 1000,
         });
         await network.setAllLocalPlayersReady(true);
+        if (timerEl) timerEl.textContent = formatTimer(getRoomDurationSeconds(currentRoom));
         renderCurrentRoomUI();
         updateLayoutForPhase();
         refreshStartButtonState();
+        // 自動回到主遊戲畫面，讓玩家直接看到房內狀態與「開始比賽」按鈕
+        lobbyModal?.classList.add('hidden');
     } catch (err) {
         alert(`建立房間失敗：${err.message}`);
     }
@@ -1234,9 +1453,12 @@ async function handleJoinRoom(codeOrId) {
         if (!asSpectator) {
             await network.setAllLocalPlayersReady(true);
         }
+        if (timerEl) timerEl.textContent = formatTimer(getRoomDurationSeconds(currentRoom));
         renderCurrentRoomUI();
         updateLayoutForPhase();
         refreshStartButtonState();
+        // 自動回到主遊戲畫面，不用停在大廳乾等
+        lobbyModal?.classList.add('hidden');
     } catch (err) {
         alert(`加入房間失敗：${err.message}`);
     }
@@ -1306,12 +1528,27 @@ network.on('rooms:updated', ({ rooms }) => {
     renderOpenRoomsList(rooms);
 });
 
-network.on('room:updated', (room) => {
+network.on('room:updated', async (room) => {
     currentRoom = room;
+    // 當房主呼叫 resetRoom() 時，房間狀態會回到 WAITING / READY，所有端點同步重置回待機準備畫面
+    if (gamePhase === GAME_PHASES.ENDED && (room?.status === 'WAITING' || room?.status === 'READY')) {
+        gamePhase = GAME_PHASES.SETUP;
+        modal.style.display = 'none';
+        clearWinnerTrophies();
+        resetScoreDisplays();
+        const myLocalUnready = (room.players || []).some(
+            (rp) => PLAYER_INDICES.some((idx) => players[idx].sdkPlayerId === rp.playerId) && rp.role !== 'SPECTATOR' && !rp.ready,
+        );
+        if (myLocalUnready) {
+            network.setAllLocalPlayersReady(true).catch(() => {});
+        }
+    }
+
     if (gamePhase === GAME_PHASES.SETUP && room?.config?.durationMs && timerEl) {
-        timerEl.textContent = formatTimer(Math.round(room.config.durationMs / 1000));
+        timerEl.textContent = formatTimer(getRoomDurationSeconds(room));
     }
     renderCurrentRoomUI();
+    updateRoomBadgeUI();
     updateLayoutForPhase();
     refreshStartButtonState();
 });
@@ -1369,10 +1606,12 @@ network.on('match:start', (snapshot) => {
     activeIndices.forEach((idx) => sendToDevice(idx, 'get cycle\r\n'));
 
     if (bgMusic && !bgmMuted) {
+        bgMusic.currentTime = 0;
         bgMusic.volume = 0.45;
         bgMusic.play().catch(() => {});
     }
 
+    updateRoomBadgeUI();
     updateLayoutForPhase();
     refreshStartButtonState();
 
@@ -1408,6 +1647,8 @@ function applyRemoteScoreBroadcast(scores) {
     }
 
     if (leaderboardList && !liveLeaderboard?.classList.contains('hidden')) {
+        const titleEl = document.getElementById('leaderboard-title');
+        if (titleEl) titleEl.textContent = '🏆 即時雲端排行';
         const sorted = [...scores].sort((a, b) => (b.jumpCount ?? 0) - (a.jumpCount ?? 0));
         leaderboardList.innerHTML = '';
         sorted.forEach((entry, index) => {
@@ -1441,6 +1682,7 @@ network.on('game:state', (snapshot) => {
 network.on('match:finish', () => {
     if (timerInterval) clearInterval(timerInterval);
     gamePhase = GAME_PHASES.ENDED;
+    if (bgMusic) bgMusic.pause();
     getActivePlayerIndices(targetPlayerCount).forEach((idx) => sendToDevice(idx, 'set end\r\n'));
 });
 
@@ -1488,8 +1730,18 @@ function syncSettingsControls() {
         btn.classList.toggle('active', Number(btn.dataset.playerCount) === targetPlayerCount);
     });
     if (playerCountSelect) playerCountSelect.value = String(targetPlayerCount);
-    if (timeSliderTab) timeSliderTab.value = String(configuredDuration);
-    if (timeDisplayTab) timeDisplayTab.textContent = t('durationSeconds', { value: configuredDuration });
+    const isGuestInRoom = playMode === PLAY_MODES.ONLINE && Boolean(currentRoom) && !network.isHost();
+    const displayDur = isGuestInRoom ? getRoomDurationSeconds(currentRoom) : configuredDuration;
+    if (timeSliderTab) {
+        timeSliderTab.value = String(displayDur);
+        timeSliderTab.disabled = isGuestInRoom;
+    }
+    if (timeDisplayTab) timeDisplayTab.textContent = t('durationSeconds', { value: displayDur });
+    const lockHint = document.getElementById('duration-lock-hint');
+    if (lockHint) {
+        lockHint.classList.toggle('hidden', !isGuestInRoom);
+        if (isGuestInRoom) lockHint.textContent = `（由房主決定：${displayDur} 秒）`;
+    }
 
     document.querySelectorAll('.mode-btn[data-performance-mode]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.performanceMode === performanceMode);
@@ -1603,6 +1855,11 @@ if (timerEl) timerEl.textContent = formatTimer(configuredDuration);
 refreshConnectionDisplays();
 updateRoomBadgeUI();
 updateLayoutForPhase();
+
+// 雲端模式下開啟頁面即自動背景連線，減少手動操作
+if (playMode === PLAY_MODES.ONLINE) {
+    connectToGameServer().catch(() => {});
+}
 
 window.addEventListener('resize', () => {
     scheduleAutoPerformanceRefresh(180);
