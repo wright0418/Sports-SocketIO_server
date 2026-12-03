@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>霓虹跳繩大亂鬥 - EduSports Multiplayer</title>
+    <title>跨域跳繩大亂鬥</title>
     <link rel="stylesheet" href="game.css">
 </head>
 
@@ -17,24 +17,25 @@
     <header>
         <div class="top-bar">
             <div class="header-left">
-                <button type="button" id="lobby-open-btn" class="header-pill-btn" title="連線大廳">
+                <button type="button" id="lobby-open-btn" class="header-pill-btn" title="開新房間或加入朋友的房間">
                     <span class="status-dot offline" id="net-status-dot"></span>
-                    <span id="net-status-text">離線</span>
+                    <span id="net-status-text">連線中</span>
                     <span class="pill-sep">|</span>
-                    <span id="lobby-btn-label">🌐 大廳</span>
+                    <span id="lobby-btn-label">🌐 選房間</span>
                 </button>
-                <button type="button" id="room-badge" class="room-badge hidden" title="點擊複製房號">
+                <button type="button" id="room-badge" class="room-badge hidden" title="點擊複製房號給朋友">
                     <span id="room-badge-text">房號: ------</span>
                     <span class="copy-icon">📋</span>
                 </button>
             </div>
 
             <div class="header-center">
-                <div class="timer-box" id="timer">30</div>
+                <div class="timer-box" id="timer" title="比賽剩餘秒數">30</div>
                 <button id="start-btn">開始比賽</button>
             </div>
 
             <div class="header-right">
+                <button type="button" id="guide-open-btn" class="header-help-btn" title="一步一步操作教學">❓ 教學</button>
                 <button type="button" id="bgm-toggle-btn" class="header-icon-btn" title="背景音樂開關">🔊</button>
                 <button type="button" id="settings-open-btn" class="header-icon-btn" title="遊戲設定">⚙️</button>
             </div>
@@ -56,7 +57,7 @@
                 <canvas id="c1" class="fx-canvas"></canvas>
                 <div class="winner-trophy hidden" id="p1-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
-                    <span class="player-role-tag" id="p1-role-tag">本機</span>
+                    <span class="player-role-tag" id="p1-role-tag">🏠 這台電腦</span>
                     <span class="player-top-name" id="p1-top-name">玩家 1</span>
                 </div>
                 <div class="player-core" id="p1-core">
@@ -68,15 +69,15 @@
                 <div class="hud-widgets">
                     <div class="hud-widget-speed">
                         <div class="value" id="p1-speed">0.0</div>
-                        <div class="label">SPEED</div>
+                        <div class="label">速度 (下/秒)</div>
                         <div class="rpm-bar-mini" id="p1-bar"></div>
                     </div>
                     <div class="hud-widget-count">
                         <div class="value-sub" id="p1-count">0</div>
-                        <div class="label">COUNT</div>
+                        <div class="label">跳繩次數</div>
                         <div class="connect-widget" id="p1-connect-widget">
-                            <div class="ble-status" id="p1-conn-status">未連線</div>
-                            <button class="ble-btn p1-connect-widget-btn" id="p1-connect-btn">📡 連接 P1</button>
+                            <div class="ble-status" id="p1-conn-status">尚未連跳繩</div>
+                            <button class="ble-btn p1-connect-widget-btn" id="p1-connect-btn">📡 連跳繩 1</button>
                         </div>
                     </div>
                 </div>
@@ -87,7 +88,7 @@
                 <canvas id="c2" class="fx-canvas"></canvas>
                 <div class="winner-trophy hidden" id="p2-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
-                    <span class="player-role-tag" id="p2-role-tag">本機</span>
+                    <span class="player-role-tag" id="p2-role-tag">🏠 這台電腦</span>
                     <span class="player-top-name" id="p2-top-name">玩家 2</span>
                 </div>
                 <div class="player-core" id="p2-core">
@@ -99,15 +100,15 @@
                 <div class="hud-widgets">
                     <div class="hud-widget-speed">
                         <div class="value" id="p2-speed">0.0</div>
-                        <div class="label">SPEED</div>
+                        <div class="label">速度 (下/秒)</div>
                         <div class="rpm-bar-mini" id="p2-bar"></div>
                     </div>
                     <div class="hud-widget-count">
                         <div class="value-sub" id="p2-count">0</div>
-                        <div class="label">COUNT</div>
+                        <div class="label">跳繩次數</div>
                         <div class="connect-widget" id="p2-connect-widget">
-                            <div class="ble-status" id="p2-conn-status">未連線</div>
-                            <button class="ble-btn p2-connect-widget-btn" id="p2-connect-btn">📡 連接 P2</button>
+                            <div class="ble-status" id="p2-conn-status">尚未連跳繩</div>
+                            <button class="ble-btn p2-connect-widget-btn" id="p2-connect-btn">📡 連跳繩 2</button>
                         </div>
                     </div>
                 </div>
@@ -118,7 +119,7 @@
                 <canvas id="c3" class="fx-canvas"></canvas>
                 <div class="winner-trophy hidden" id="p3-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
-                    <span class="player-role-tag" id="p3-role-tag">本機</span>
+                    <span class="player-role-tag" id="p3-role-tag">🏠 這台電腦</span>
                     <span class="player-top-name" id="p3-top-name">玩家 3</span>
                 </div>
                 <div class="player-core" id="p3-core">
@@ -130,15 +131,15 @@
                 <div class="hud-widgets">
                     <div class="hud-widget-speed">
                         <div class="value" id="p3-speed">0.0</div>
-                        <div class="label">SPEED</div>
+                        <div class="label">速度 (下/秒)</div>
                         <div class="rpm-bar-mini" id="p3-bar"></div>
                     </div>
                     <div class="hud-widget-count">
                         <div class="value-sub" id="p3-count">0</div>
-                        <div class="label">COUNT</div>
+                        <div class="label">跳繩次數</div>
                         <div class="connect-widget" id="p3-connect-widget">
-                            <div class="ble-status" id="p3-conn-status">未連線</div>
-                            <button class="ble-btn p3-connect-widget-btn" id="p3-connect-btn">📡 連接 P3</button>
+                            <div class="ble-status" id="p3-conn-status">尚未連跳繩</div>
+                            <button class="ble-btn p3-connect-widget-btn" id="p3-connect-btn">📡 連跳繩 3</button>
                         </div>
                     </div>
                 </div>
@@ -149,7 +150,7 @@
                 <canvas id="c4" class="fx-canvas"></canvas>
                 <div class="winner-trophy hidden" id="p4-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
-                    <span class="player-role-tag" id="p4-role-tag">本機</span>
+                    <span class="player-role-tag" id="p4-role-tag">🏠 這台電腦</span>
                     <span class="player-top-name" id="p4-top-name">玩家 4</span>
                 </div>
                 <div class="player-core" id="p4-core">
@@ -161,15 +162,15 @@
                 <div class="hud-widgets">
                     <div class="hud-widget-speed">
                         <div class="value" id="p4-speed">0.0</div>
-                        <div class="label">SPEED</div>
+                        <div class="label">速度 (下/秒)</div>
                         <div class="rpm-bar-mini" id="p4-bar"></div>
                     </div>
                     <div class="hud-widget-count">
                         <div class="value-sub" id="p4-count">0</div>
-                        <div class="label">COUNT</div>
+                        <div class="label">跳繩次數</div>
                         <div class="connect-widget" id="p4-connect-widget">
-                            <div class="ble-status" id="p4-conn-status">未連線</div>
-                            <button class="ble-btn p4-connect-widget-btn" id="p4-connect-btn">📡 連接 P4</button>
+                            <div class="ble-status" id="p4-conn-status">尚未連跳繩</div>
+                            <button class="ble-btn p4-connect-widget-btn" id="p4-connect-btn">📡 連跳繩 4</button>
                         </div>
                     </div>
                 </div>
@@ -195,8 +196,8 @@
             </div>
             <div class="ready-countdown" id="ready-countdown"></div>
             <button type="button" id="overlay-big-start-btn" class="overlay-big-start-btn">🕹️ 點擊開始遊戲倒數</button>
-            <div class="ble-meta" id="ready-hint">按下裝置按鈕或使用鍵盤模擬 (Q/O/Z/M 為 Ready)</div>
-            <button type="button" id="overlay-cancel-btn" class="overlay-cancel-btn hidden">返回</button>
+            <div class="ble-meta" id="ready-hint">請握好跳繩準備，看到「GO!」就開始跳喔！</div>
+            <button type="button" id="overlay-cancel-btn" class="overlay-cancel-btn hidden">⬅️ 先返回畫面</button>
         </div>
     </div>
 
@@ -216,16 +217,16 @@
         <div class="ready-box lobby-box">
             <div class="lobby-header">
                 <div>
-                    <h3 id="lobby-title" style="margin:0;">🌐 跳繩對戰大廳</h3>
-                    <div id="lobby-subtitle" class="settings-subtitle" style="margin-bottom:0;">選好人數與名字，就可以開新房間或輸入房號加入比賽！</div>
+                    <h3 id="lobby-title" style="margin:0;">🌐 連線比賽：開新房間 或 加入朋友</h3>
+                    <div id="lobby-subtitle" class="settings-subtitle" style="margin-bottom:0;">照著下面 ① ➡️ ② 兩步做，就能跟不同電腦的朋友一起跳繩比賽！</div>
                 </div>
-                <button type="button" id="lobby-close-btn" class="modal-close-x">✕</button>
+                <button type="button" id="lobby-close-btn" class="modal-close-x" title="關閉視窗">✕</button>
             </div>
 
             <!-- Local Players Count & Name Row -->
             <div class="lobby-section">
                 <div class="lobby-row" style="justify-content:space-between; margin-bottom:8px;">
-                    <span class="lobby-label" id="lobby-players-label" style="margin-bottom:0;">1️⃣ 這台電腦有幾個人要跳？</span>
+                    <span class="lobby-label" id="lobby-players-label" style="margin-bottom:0;">1️⃣ 第一步：這台電腦有幾個人要跳？請點人數並打上名字</span>
                     <div class="lobby-count-selector" id="lobby-count-selector">
                         <button type="button" class="lobby-count-btn" data-lobby-count="1">1人</button>
                         <button type="button" class="lobby-count-btn active" data-lobby-count="2">2人</button>
@@ -234,8 +235,8 @@
                     </div>
                 </div>
                 <div class="lobby-player-names">
-                    <input type="text" class="lobby-name-input" data-player-idx="1" id="p1-name-input" maxlength="20" placeholder="第 1 位名字">
-                    <input type="text" class="lobby-name-input" data-player-idx="2" id="p2-name-input" maxlength="20" placeholder="第 2 位名字">
+                    <input type="text" class="lobby-name-input" data-player-idx="1" id="p1-name-input" maxlength="20" placeholder="第 1 位名字（例：小明）">
+                    <input type="text" class="lobby-name-input" data-player-idx="2" id="p2-name-input" maxlength="20" placeholder="第 2 位名字（例：小華）">
                     <input type="text" class="lobby-name-input hidden" data-player-idx="3" id="p3-name-input" maxlength="20" placeholder="第 3 位名字">
                     <input type="text" class="lobby-name-input hidden" data-player-idx="4" id="p4-name-input" maxlength="20" placeholder="第 4 位名字">
                 </div>
@@ -245,7 +246,8 @@
             <div class="lobby-section" id="lobby-room-actions">
                 <div class="lobby-split">
                     <div class="lobby-card">
-                        <div class="lobby-label" id="lobby-create-label">建立新房間（選擇本局時間）</div>
+                        <div class="lobby-label" id="lobby-create-label">2️⃣-A 我要開新房間（當房主）</div>
+                        <div class="lobby-card-hint">選好要跳幾秒鐘，按按鈕會產生一組「6 碼房號」給朋友輸入：</div>
                         <div class="lobby-duration-selector" id="lobby-duration-selector">
                             <button type="button" class="lobby-duration-btn active" data-lobby-duration="30">30秒</button>
                             <button type="button" class="lobby-duration-btn" data-lobby-duration="60">60秒</button>
@@ -253,18 +255,19 @@
                             <button type="button" class="lobby-duration-btn" data-lobby-duration="120">120秒</button>
                         </div>
                         <div class="lobby-row">
-                            <button type="button" id="lobby-create-room-btn" class="ble-btn lobby-primary-btn" style="flex:1;">＋ 建立房間</button>
+                            <button type="button" id="lobby-create-room-btn" class="ble-btn lobby-primary-btn" style="flex:1;">🏠 開新房間（當房主）</button>
                         </div>
                     </div>
                     <div class="lobby-card">
-                        <div class="lobby-label" id="lobby-join-label">輸入房號加入</div>
+                        <div class="lobby-label" id="lobby-join-label">2️⃣-B 加入別人的房間（兩種選擇）</div>
+                        <div class="lobby-card-hint">① 輸入朋友給的 6 碼房號按加入，或 ② 直接點下方「目前已開好的房間」列表：</div>
                         <div class="lobby-row">
-                            <input type="text" id="lobby-join-code-input" class="lobby-input" maxlength="8" placeholder="6 碼房號 (例: ABC123)" style="text-transform:uppercase;">
-                            <button type="button" id="lobby-join-code-btn" class="ble-btn lobby-primary-btn">加入</button>
+                            <input type="text" id="lobby-join-code-input" class="lobby-input" maxlength="8" placeholder="輸入 6 碼房號 (例: ABC123)" style="text-transform:uppercase;">
+                            <button type="button" id="lobby-join-code-btn" class="ble-btn lobby-primary-btn">🔑 加入</button>
                         </div>
                         <label class="lobby-checkbox-row">
                             <input type="checkbox" id="lobby-spectator-toggle">
-                            <span id="lobby-spectator-label">以觀賽者身分加入</span>
+                            <span id="lobby-spectator-label">👀 我不跳繩，只看大家比賽（老師／裁判觀賽）</span>
                         </label>
                     </div>
                 </div>
@@ -275,12 +278,12 @@
                 <div class="current-room-banner">
                     <div>
                         <div class="current-room-code" id="lobby-current-code">房號: ------</div>
-                        <div class="lobby-meta" id="lobby-current-status">狀態: WAITING</div>
+                        <div class="lobby-meta" id="lobby-current-status">狀態: 等待朋友加入</div>
                     </div>
                     <div class="lobby-row">
-                        <button type="button" id="lobby-ready-btn" class="ble-btn lobby-primary-btn">✓ 準備就緒</button>
-                        <button type="button" id="lobby-host-start-btn" class="ble-btn yellow hidden">🚀 開始倒數</button>
-                        <button type="button" id="lobby-leave-room-btn" class="ble-btn red">離開房間</button>
+                        <button type="button" id="lobby-ready-btn" class="ble-btn lobby-primary-btn">✓ 我準備好了</button>
+                        <button type="button" id="lobby-host-start-btn" class="ble-btn yellow hidden">🚀 開始比賽倒數</button>
+                        <button type="button" id="lobby-leave-room-btn" class="ble-btn red">🚪 離開房間</button>
                     </div>
                 </div>
                 <div id="lobby-member-list" class="lobby-member-list"></div>
@@ -289,11 +292,11 @@
             <!-- Open Rooms List -->
             <div class="lobby-section">
                 <div class="lobby-row" style="justify-content:space-between; margin-bottom:8px;">
-                    <span class="lobby-label" id="lobby-open-rooms-label" style="margin-bottom:0;">開放中的房間</span>
-                    <button type="button" id="lobby-refresh-rooms-btn" class="lobby-link-btn">↻ 重新整理</button>
+                    <span class="lobby-label" id="lobby-open-rooms-label" style="margin-bottom:0;">📋 目前已開好的房間（點「加入」就能直接進去！）</span>
+                    <button type="button" id="lobby-refresh-rooms-btn" class="lobby-link-btn">↻ 重新搜尋</button>
                 </div>
                 <div id="lobby-rooms-list" class="lobby-rooms-list">
-                    <div class="lobby-empty">正在搜尋開放中的房間...</div>
+                    <div class="lobby-empty">正在尋找目前已開好的房間...</div>
                 </div>
             </div>
 
@@ -384,12 +387,12 @@
                 </div>
 
                 <div class="settings-rules settings-column">
-                    <label id="rules-title-label" style="display:block; font-size:0.9rem; color:#aaa; margin-bottom:6px;">📖 簡易規則</label>
-                    <div class="settings-rules-subtitle" id="rules-subtitle">三步就懂，現場與遠端都能玩。</div>
+                    <label id="rules-title-label" style="display:block; font-size:0.9rem; color:#aaa; margin-bottom:6px;">📖 簡單三步就會玩</label>
+                    <div class="settings-rules-subtitle" id="rules-subtitle">不管單機練習或跨電腦比賽都超簡單！（也可點右上角「❓ 教學」看一步一步引導）</div>
                     <ol class="rules-list" id="rules-list">
-                        <li>雲端模式：於「🌐 大廳」連線伺服器並建立或加入 6 碼房號。</li>
-                        <li>本機連接 BLE 跳繩（或鍵盤模擬 Q/O/Z/M），全員就緒後由房主開賽。</li>
-                        <li>支援自動／水平並排／2×2 網格配置，超過 4 人時自動展開即時雲端排行。</li>
+                        <li>先點畫面上的「📡 連跳繩」把藍牙跳繩連上電腦（沒跳繩可開鍵盤試玩）。</li>
+                        <li>跟不同電腦比賽時，點左上角「🌐 選房間」開新房拿 6 碼房號，或輸入朋友房號加入。</li>
+                        <li>由開房間的房主按上方「🚀 開始比賽」就會同步倒數；結束後房主按「🔄 再比一次」全員一起續玩！</li>
                     </ol>
                 </div>
             </div>
@@ -399,6 +402,50 @@
                 <button class="ble-btn" id="save-settings-btn"
                     style="background:#0ea5e9; color:#fff; border:none; padding:10px 20px; border-radius:6px; cursor:pointer;">✓
                     套用設定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- EVERY-LAUNCH ONBOARDING PROMPT MODAL (Default = YES) -->
+    <div id="guide-ask-modal" class="modal-backdrop">
+        <div class="ready-box guide-ask-box" role="dialog" aria-modal="true" aria-labelledby="guide-ask-title">
+            <div class="guide-ask-emoji">👋✨</div>
+            <h2 id="guide-ask-title" class="guide-ask-title">歡迎來到「跨域跳繩大亂鬥」！</h2>
+            <p class="guide-ask-desc">
+                需要我們<strong>一步一步帶你操作</strong>（連跳繩、開房間、開始比賽）嗎？
+            </p>
+            <div class="guide-ask-buttons">
+                <button type="button" id="guide-ask-yes-btn" class="guide-yes-btn" autofocus>
+                    👍 需要！一步一步帶我做 <span class="guide-default-tag">預設推薦</span>
+                </button>
+                <button type="button" id="guide-ask-no-btn" class="guide-no-btn">
+                    不用了，我自己會操作
+                </button>
+            </div>
+            <div class="guide-ask-footnote">💡 隨時都可以點畫面右上角的「❓ 教學」重新打開喔！</div>
+        </div>
+    </div>
+
+    <!-- INTERACTIVE STEP-BY-STEP SPOTLIGHT TUTORIAL -->
+    <div id="guide-step-overlay" class="guide-step-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="guide-step-title">
+        <div id="guide-spotlight-ring" class="guide-spotlight-ring hidden"></div>
+        <div id="guide-step-card" class="guide-step-card" data-placement="center">
+            <div class="guide-card-top">
+                <div class="guide-progress-wrap">
+                    <span id="guide-step-badge" class="guide-step-badge">教學步驟 1 / 5</span>
+                    <div id="guide-step-dots" class="guide-step-dots"></div>
+                </div>
+                <button type="button" id="guide-close-btn" class="modal-close-x" title="關閉教學">✕</button>
+            </div>
+            <div class="guide-card-header">
+                <span id="guide-step-icon" class="guide-step-icon">👋</span>
+                <h3 id="guide-step-title" class="guide-step-title">第一步：今天想怎麼玩？</h3>
+            </div>
+            <div id="guide-step-body" class="guide-step-body"></div>
+            <div id="guide-step-actions" class="guide-step-actions hidden"></div>
+            <div class="guide-card-footer">
+                <button type="button" id="guide-prev-btn" class="guide-nav-btn prev hidden">⬅️ 上一步</button>
+                <button type="button" id="guide-next-btn" class="guide-nav-btn next">下一步 ➡️</button>
             </div>
         </div>
     </div>

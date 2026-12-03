@@ -1,6 +1,6 @@
 # Jump Game BLE 通訊協定說明
 
-本文件說明「台灣環島跳繩挑戰」網頁與跳繩硬體設備之間的藍牙低功耗 (BLE) 通訊規範。
+本文件說明「跨域跳繩大亂鬥」網頁與跳繩硬體設備之間的藍牙低功耗 (BLE) 通訊規範。
 
 ## 1. 藍牙連線資訊 (UUID)
 
@@ -56,5 +56,5 @@
 2. **BLE 指令與伺服器同步時機**：
    - 收到 `match:countdown` 時：網頁對所有已連線的本地 BLE 設備發送 `Reset\r\n`，並以 `sdk.getServerNow()` 同步倒數。
    - 收到 `match:start` 時：網頁發送 `get cycle\r\n`，並依 `endsAt` 同步剩餘時間。
-   - 比賽進行中（`PLAYING`）：每次收到 BLE `send,N` 或 `JUMP` 時，透過 `sdk.emitPlayerTick(playerId, 'jump:tick', { totalJumps, deltaJumps, rpm, energy })` 以 200ms 節流上傳至伺服器；同時訂閱 `score:broadcast`（4Hz）更新遠端玩家畫面與排行榜。
+   - 比賽進行中（`PLAYING`）：每次收到 BLE `send,N` 或 `JUMP` 時，透過 `sdk.emitPlayerTick(playerId, 'jump:tick', { totalJumps, rpm, energy })` 以 200ms 節流上傳至伺服器（由伺服器依 `totalJumps` 權威計算差值，確保節流合併零漏算）；同時訂閱 `score:broadcast`（4Hz）更新遠端玩家畫面與排行榜。
    - 收到 `match:finish` / `match:result` 時：網頁對本地 BLE 設備發送 `set end\r\n`，並標記第一名獎盃；房主點擊「再玩一次」可呼叫 `sdk.resetRoom()` 保留 BLE 連線直接開新局。

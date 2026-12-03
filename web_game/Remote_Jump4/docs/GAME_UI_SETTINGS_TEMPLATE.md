@@ -24,6 +24,7 @@
 - `game.css`：所有視覺樣式、響應式、排版模式與動畫。
 - `game.js`：UI 編排、事件綁定、流程控制、BLE 裝置互動。
 - `networkClient.js`：封裝 `@edusports/sdk`（Socket.IO 連線、房間與賽局事件）。
+- `tutorialGuide.js`：每次開啟詢問（預設選中「需要」）與 5 步聚光燈互動教學模組。
 - `gameLogic.js`：**純邏輯**（不碰 DOM）。
 - `i18n.js`：語系字串、語系偵測、`t(key, params)`。
 - `docs/*.md`：規格、流程、交接文件。
@@ -41,17 +42,17 @@
 ## 3.1 主視圖分區
 
 1. **Header / Top Bar**
-   - 左側：連線狀態燈號＋大廳入口（`#lobby-open-btn`）、房號徽章（`#room-badge`，可點擊複製）
+   - 左側：連線狀態燈號＋選房間入口（`#lobby-open-btn`）、房號徽章（`#room-badge`，可點擊複製）
    - 中央：計時器（`#timer`）、主操作／開始按鈕（`#start-btn`）
-   - 右側：背景音樂開關（`#bgm-toggle-btn`）、設定按鈕（`#settings-open-btn`）
+   - 右側：互動教學按鈕（`#guide-open-btn`）、背景音樂開關（`#bgm-toggle-btn`）、設定按鈕（`#settings-open-btn`）
 
 2. **Arena Shell（`#arena-shell`）**
    - 主舞台 `#arena`：玩家面板 `#p1-panel` ~ `#p4-panel`
    - 每個玩家面板固定子元件：
      - `canvas`（繩索/粒子特效）
      - `winner-trophy`（場內第一名標記）
-     - 身分標籤（`#pN-role-tag`：本機 / ☁️ 遠端）
-     - 霓虹跳繩核心（`#pN-core`，取代傳統圖片頭像，避免外部資源依賴並支援彈跳動畫）
+     - 身分標籤（`#pN-role-tag`：🏠 這台電腦 / 🌐 遠端對手）與頂部姓名（`#pN-top-name`）
+     - 玩家核心（`#pN-core`，內嵌免費不重複 SVG 頭像 `#pN-avatar` 與斷網文字備援 `#pN-core-label`，支援彈跳動畫）
      - 玩家名稱標籤（`#pN-label`）
      - HUD（Speed / Count / BLE 連線元件）
    - 即時雲端排行榜（`#live-leaderboard`）：房間超過 4 人時自動顯示於右側（小螢幕為下方）

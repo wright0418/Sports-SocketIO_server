@@ -1093,6 +1093,35 @@ body {
     background: rgba(30, 41, 59, 0.9);
 }
 
+.header-help-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(250, 204, 21, 0.65);
+    background: rgba(250, 204, 21, 0.14);
+    color: #fde047;
+    font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
+    font-size: 0.86rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: 0.2s;
+    white-space: nowrap;
+}
+
+.header-help-btn:hover {
+    background: rgba(250, 204, 21, 0.26);
+    box-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
+}
+
+.lobby-card-hint {
+    font-size: 0.78rem;
+    color: #cbd5e1;
+    line-height: 1.4;
+    margin-bottom: 8px;
+}
+
 /* --- Live Room Status Banner (Main Screen) --- */
 .room-status-banner {
     display: flex;
@@ -1665,5 +1694,381 @@ body {
     .player-core {
         width: 135px;
         height: 135px;
+    }
+}
+
+/* --- Step-by-Step Onboarding & Spotlight Guide --- */
+.guide-ask-box {
+    width: min(540px, 94vw) !important;
+    padding: 30px 28px !important;
+    text-align: center;
+    border: 2px solid rgba(250, 204, 21, 0.65) !important;
+    background: rgba(10, 15, 30, 0.96) !important;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8), 0 0 32px rgba(250, 204, 21, 0.22) !important;
+}
+
+.guide-ask-emoji {
+    font-size: 3rem;
+    line-height: 1.1;
+    margin-bottom: 8px;
+}
+
+.guide-ask-title {
+    margin: 0 0 10px;
+    font-size: 1.55rem;
+    color: #fde047;
+}
+
+.guide-ask-desc {
+    margin: 0 0 22px;
+    font-size: 1.08rem;
+    line-height: 1.6;
+    color: #e2e8f0;
+}
+
+.guide-ask-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.guide-yes-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    padding: 15px 20px;
+    border-radius: 14px;
+    border: 2px solid #fde047;
+    background: linear-gradient(90deg, #facc15, #f59e0b);
+    color: #0f172a;
+    font-family: 'Noto Sans TC', sans-serif;
+    font-size: 1.18rem;
+    font-weight: 900;
+    cursor: pointer;
+    box-shadow: 0 0 22px rgba(250, 204, 21, 0.55);
+    transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.guide-yes-btn:hover,
+.guide-yes-btn:focus-visible {
+    transform: scale(1.02);
+    box-shadow: 0 0 30px rgba(250, 204, 21, 0.85);
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+}
+
+.guide-default-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.88);
+    color: #fde047;
+    font-size: 0.76rem;
+    font-weight: 700;
+}
+
+.guide-no-btn {
+    width: 100%;
+    padding: 11px 18px;
+    border-radius: 12px;
+    border: 1px solid #475569;
+    background: rgba(30, 41, 59, 0.75);
+    color: #cbd5e1;
+    font-family: 'Noto Sans TC', sans-serif;
+    font-size: 0.98rem;
+    cursor: pointer;
+    transition: 0.15s;
+}
+
+.guide-no-btn:hover {
+    border-color: #94a3b8;
+    color: #fff;
+}
+
+.guide-ask-footnote {
+    margin-top: 14px;
+    font-size: 0.82rem;
+    color: #94a3b8;
+}
+
+.guide-step-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 130;
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+}
+
+.guide-step-overlay.no-target-dim {
+    background: rgba(2, 6, 23, 0.78);
+}
+
+.guide-spotlight-ring {
+    position: fixed;
+    border: 3px solid #facc15;
+    border-radius: 14px;
+    box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.76), 0 0 28px rgba(250, 204, 21, 0.95);
+    pointer-events: none;
+    z-index: 131;
+    transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease;
+    animation: guide-ring-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes guide-ring-pulse {
+    0%, 100% {
+        border-color: #facc15;
+    }
+    50% {
+        border-color: #38bdf8;
+    }
+}
+
+.guide-step-card {
+    position: relative;
+    z-index: 132;
+    width: min(560px, 95vw);
+    max-height: calc(100dvh - 36px);
+    overflow-y: auto;
+    background: rgba(15, 23, 42, 0.97);
+    border: 2px solid #38bdf8;
+    border-radius: 18px;
+    padding: 22px 24px;
+    color: #f8fafc;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 26px rgba(56, 189, 248, 0.28);
+    font-family: 'Noto Sans TC', sans-serif;
+}
+
+.guide-step-card[data-placement="bottom"] {
+    align-self: flex-end;
+    margin-bottom: 5vh;
+}
+
+.guide-step-card[data-placement="bottom-left"] {
+    align-self: flex-end;
+    margin-bottom: 4vh;
+}
+
+.guide-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.guide-progress-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.guide-step-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.18);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #7dd3fc;
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.guide-step-dots {
+    display: inline-flex;
+    gap: 6px;
+}
+
+.guide-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #334155;
+}
+
+.guide-dot.done {
+    background: #4ade80;
+}
+
+.guide-dot.active {
+    width: 22px;
+    border-radius: 999px;
+    background: #facc15;
+}
+
+.guide-card-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.guide-step-icon {
+    font-size: 2rem;
+    line-height: 1;
+}
+
+.guide-step-title {
+    margin: 0;
+    font-size: 1.32rem;
+    color: #fde047;
+}
+
+.guide-step-body {
+    font-size: 1rem;
+    line-height: 1.65;
+    color: #e2e8f0;
+}
+
+.guide-lead {
+    margin: 0 0 10px;
+}
+
+.guide-steps-list {
+    margin: 0;
+    padding-left: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.guide-steps-list strong {
+    color: #fde047;
+}
+
+.guide-mode-choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.guide-choice-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 14px;
+    border-radius: 12px;
+    border: 2px solid #334155;
+    background: rgba(2, 6, 23, 0.72);
+    color: #e2e8f0;
+    text-align: left;
+    font-family: 'Noto Sans TC', sans-serif;
+    cursor: pointer;
+    transition: 0.18s;
+}
+
+.guide-choice-card:hover {
+    border-color: #38bdf8;
+}
+
+.guide-choice-card.selected {
+    border-color: #facc15;
+    background: rgba(250, 204, 21, 0.12);
+    box-shadow: 0 0 16px rgba(250, 204, 21, 0.25);
+}
+
+.choice-emoji {
+    font-size: 1.7rem;
+}
+
+.choice-title {
+    font-size: 1rem;
+    font-weight: 900;
+    color: #fff;
+}
+
+.choice-desc {
+    font-size: 0.82rem;
+    color: #cbd5e1;
+    line-height: 1.4;
+}
+
+.guide-status-pill {
+    margin-top: 12px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(30, 41, 59, 0.85);
+    border: 1px solid #475569;
+    font-size: 0.88rem;
+    color: #cbd5e1;
+}
+
+.guide-status-pill.ok {
+    border-color: #4ade80;
+    background: rgba(34, 197, 94, 0.14);
+    color: #bbf7d0;
+}
+
+.guide-step-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.guide-inline-btn {
+    padding: 9px 14px;
+    border-radius: 10px;
+    font-family: 'Noto Sans TC', sans-serif;
+    font-size: 0.92rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid transparent;
+}
+
+.guide-inline-btn.primary {
+    background: #0ea5e9;
+    color: #fff;
+}
+
+.guide-inline-btn.secondary {
+    background: #1e293b;
+    border-color: #64748b;
+    color: #fde047;
+}
+
+.guide-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid #1e293b;
+}
+
+.guide-nav-btn {
+    padding: 10px 20px;
+    border-radius: 999px;
+    font-family: 'Noto Sans TC', sans-serif;
+    font-size: 1rem;
+    font-weight: 900;
+    cursor: pointer;
+    border: none;
+}
+
+.guide-nav-btn.prev {
+    background: #1e293b;
+    color: #cbd5e1;
+    border: 1px solid #475569;
+    margin-right: auto;
+}
+
+.guide-nav-btn.next {
+    background: #facc15;
+    color: #0f172a;
+    box-shadow: 0 0 16px rgba(250, 204, 21, 0.45);
+}
+
+@media (max-width: 640px) {
+    .guide-mode-choices {
+        grid-template-columns: 1fr;
     }
 }

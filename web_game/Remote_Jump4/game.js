@@ -21,6 +21,7 @@ import {
 } from './gameLogic.js';
 import { createI18n } from './i18n.js';
 import { JumpNetworkClient } from './networkClient.js';
+import { initTutorialGuide } from './tutorialGuide.js';
 
 // --- STORAGE KEYS ---
 const STORAGE_KEYS = Object.freeze({
@@ -50,6 +51,7 @@ let currentRoom = null;
 let latestRemoteScores = new Map();
 let activeArenaSlots = [];
 let lastLeaderboardSignature = '';
+let tutorialGuide = null;
 
 // --- PERFORMANCE MODE ---
 const PERFORMANCE_MODES = Object.freeze({
@@ -742,7 +744,7 @@ function refreshConnectionDisplays() {
         if (ui.connStatus) {
             if (p.connected) {
                 const deviceName = getBleDeviceName(idx);
-                ui.connStatus.textContent = deviceName;
+                ui.connStatus.textContent = `✅ ${deviceName}`;
                 ui.connStatus.style.color = '#4ade80';
             } else {
                 ui.connStatus.textContent = t('disconnected');
@@ -830,7 +832,7 @@ function updateLayoutForPhase() {
             if (slot.kind === 'local') {
                 const name = slot.player.displayName || `玩家 ${slot.player.id}`;
                 if (ui.roleTag) {
-                    ui.roleTag.textContent = '本機';
+                    ui.roleTag.textContent = '🏠 這台電腦';
                     ui.roleTag.classList.remove('remote');
                 }
                 if (ui.topName) ui.topName.textContent = name;
@@ -840,7 +842,7 @@ function updateLayoutForPhase() {
             } else {
                 const name = slot.player.displayName || '遠端玩家';
                 if (ui.roleTag) {
-                    ui.roleTag.textContent = '☁️ 遠端';
+                    ui.roleTag.textContent = '🌐 遠端對手';
                     ui.roleTag.classList.add('remote');
                 }
                 if (ui.topName) ui.topName.textContent = name;
@@ -867,7 +869,7 @@ function updateLayoutForPhase() {
             ui.panel.classList.toggle('hidden', !isActive);
             const localName = players[idx].displayName || t('playerLabel', { index: idx });
             if (ui.roleTag) {
-                ui.roleTag.textContent = '本機';
+                ui.roleTag.textContent = '🏠 這台電腦';
                 ui.roleTag.classList.remove('remote');
             }
             if (ui.topName) ui.topName.textContent = localName;
@@ -909,7 +911,7 @@ function refreshStartButtonState() {
             startBtn.disabled = false;
             startBtn.style.display = 'inline-block';
             startBtn.style.animation = 'none';
-            startBtn.textContent = '🌐 加入房間';
+            startBtn.textContent = '🌐 選房間開始比賽';
             return;
         }
         startBtn.style.display = 'inline-block';
@@ -960,7 +962,7 @@ function refreshStartButtonState() {
     } else if (validStart) {
         startBtn.textContent = t('startReady');
         startBtn.style.animation = 'pulse 1.5s infinite';
-        if (gamePhase === GAME_PHASES.SETUP) {
+        if (gamePhase === GAME_PHASES.SETUP && !tutorialGuide?.isOpen()) {
             triggerWaitStartOverlay();
         }
     } else {
@@ -1105,6 +1107,7 @@ function showGameOverResult(scoreEntries, { useDisplayName = false } = {}) {
 }
 
 function triggerWaitStartOverlay() {
+    tutorialGuide?.stopGuide({ notifyClose: false });
     gamePhase = GAME_PHASES.WAIT_START;
     updateLayoutForPhase();
     const activeIndices = getConnectedAndLoggedInIndices();
@@ -1222,6 +1225,36 @@ if (rePairBtn) {
             window.location.reload();
         }
     });
+}
+
+const ROOM_STATUS_LABELS = Object.freeze({
+    WAITING: '等待朋友加入',
+    READY: '全員準備完成！',
+    STARTING: '準備倒數中',
+    PLAYING: '比賽進行中',
+    FINISHED: '本局已結束',
+    CLOSED: '房間已關閉',
+});
+
+function formatFriendlyError(err) {
+    const code = err?.code || '';
+    const msg = String(err?.message || err || '');
+    if (code === 'ROOM_NOT_FOUND' || /not found/i.test(msg)) {
+        return '找不到這個房號喔！請檢查 6 個字有沒有打錯，或請房主再確認一次。';
+    }
+    if (code === 'ROOM_FULL' || /full/i.test(msg)) {
+        return '這個房間已經滿 12 個人囉！請開一個新房間。';
+    }
+    if (code === 'PLAYERS_NOT_READY') {
+        return '還有朋友沒準備好喔！請稍等一下再按開始。';
+    }
+    if (code === 'INVALID_PLAYER_COUNT' || code === 'INSUFFICIENT_PLAYERS') {
+        return '房間內至少要有 2 個人才能開始比賽喔！';
+    }
+    if (code === 'ACK_TIMEOUT' || code === 'DISCONNECTED' || /Failed to fetch|NetworkError|abort/i.test(msg)) {
+        return '目前還沒連上網路遊戲伺服器，請檢查電腦有沒有連上 Wi-Fi／網路後再試一次！';
+    }
+    return msg;
 }
 
 // --- ONLINE LOBBY & SOCKET.IO INTEGRATION ---
@@ -1391,19 +1424,25 @@ async function connectToGameServer() {
     savedServerUrl = url;
     localStorage.setItem(STORAGE_KEYS.SERVER_URL, url);
 
-    setNetworkStatusUI('connecting', '連線中...');
-    if (lobbyConnMeta) lobbyConnMeta.textContent = `正在連線至 ${url}...`;
+    if (playMode === PLAY_MODES.ONLINE) {
+        setNetworkStatusUI('connecting', '連線中...');
+    }
+    if (lobbyConnMeta) lobbyConnMeta.textContent = '正在連接遊戲伺服器...';
     if (lobbyConnectBtn) lobbyConnectBtn.disabled = true;
 
     try {
-        const conn = await network.connect(url);
-        setNetworkStatusUI('online', '已連線');
+        await network.connect(url);
+        if (playMode === PLAY_MODES.ONLINE) {
+            setNetworkStatusUI('online', '網路已通');
+        }
         if (lobbyConnectBtn) lobbyConnectBtn.textContent = '重新連線';
-        if (lobbyConnMeta) lobbyConnMeta.textContent = `已連線 (${conn.clientInstanceId})`;
+        if (lobbyConnMeta) lobbyConnMeta.textContent = '✅ 遊戲伺服器連線正常！';
         await refreshOpenRoomsList();
     } catch (err) {
-        setNetworkStatusUI('offline', '連線失敗');
-        if (lobbyConnMeta) lobbyConnMeta.textContent = `連線失敗：${err.message}`;
+        if (playMode === PLAY_MODES.ONLINE) {
+            setNetworkStatusUI('offline', '網路未通');
+        }
+        if (lobbyConnMeta) lobbyConnMeta.textContent = `⚠️ ${formatFriendlyError(err)}`;
     } finally {
         if (lobbyConnectBtn) lobbyConnectBtn.disabled = false;
     }
@@ -1466,43 +1505,39 @@ async function refreshOpenRoomsList() {
         const rooms = await network.fetchOpenRooms();
         renderOpenRoomsList(rooms);
     } catch (err) {
-        lobbyRoomsList.innerHTML = `<div class="lobby-empty">${err.message}</div>`;
+        const emptyDiv = document.createElement('div');
+        emptyDiv.className = 'lobby-empty';
+        emptyDiv.textContent = formatFriendlyError(err);
+        lobbyRoomsList.replaceChildren(emptyDiv);
     }
 }
 
 function renderOpenRoomsList(rooms) {
     if (!lobbyRoomsList) return;
     if (!rooms || rooms.length === 0) {
-        lobbyRoomsList.innerHTML = '<div class="lobby-empty">目前沒有開放的房間，點擊「建立房間」開新局！</div>';
+        lobbyRoomsList.innerHTML = '<div class="lobby-empty">目前還沒有人開房間，你可以點左上「🏠 開新房間（當房主）」開第一局喔！</div>';
         return;
     }
 
     lobbyRoomsList.innerHTML = '';
-    const statusLabelMap = {
-        WAITING: '等待加入',
-        READY: '已就緒',
-        STARTING: '倒數中',
-        PLAYING: '比賽中',
-        FINISHED: '已結束',
-    };
     for (const r of rooms) {
         const item = document.createElement('div');
         item.className = 'lobby-room-item';
         const playerCount = (r.players || []).filter((p) => p.role !== 'SPECTATOR').length;
         const durSec = getRoomDurationSeconds(r);
         const hostName = getRoomHostName(r);
-        const statusText = statusLabelMap[r.status] || r.status;
+        const statusText = ROOM_STATUS_LABELS[r.status] || r.status;
 
         const infoDiv = document.createElement('div');
         infoDiv.className = 'lobby-room-info';
 
         const codeDiv = document.createElement('div');
         codeDiv.className = 'lobby-room-code';
-        codeDiv.textContent = `${r.roomCode} · ⏱️ ${durSec} 秒`;
+        codeDiv.textContent = `房號 ${r.roomCode} · ⏱️ 跳 ${durSec} 秒`;
 
         const subDiv = document.createElement('div');
         subDiv.className = 'lobby-room-sub';
-        subDiv.textContent = `👑 房主: ${hostName} · 人數: ${playerCount}/${r.maxPlayers} · ${statusText}`;
+        subDiv.textContent = `👑 房主: ${hostName} · 目前 ${playerCount}/${r.maxPlayers} 人 · ${statusText}`;
 
         infoDiv.append(codeDiv, subDiv);
 
@@ -1529,8 +1564,9 @@ function renderCurrentRoomUI() {
     lobbyCurrentRoom.classList.remove('hidden');
     if (lobbyCurrentCode) lobbyCurrentCode.textContent = `房號: ${currentRoom.roomCode}`;
     if (lobbyCurrentStatus) {
-        const hostTag = network.isHost() ? ' (你是房主)' : '';
-        lobbyCurrentStatus.textContent = `狀態: ${currentRoom.status}${hostTag}`;
+        const hostTag = network.isHost() ? '（👑 你是房主）' : '';
+        const statusLabel = ROOM_STATUS_LABELS[currentRoom.status] || currentRoom.status;
+        lobbyCurrentStatus.textContent = `目前狀態：${statusLabel}${hostTag}`;
     }
 
     if (lobbyHostStartBtn) {
@@ -1554,7 +1590,10 @@ function renderCurrentRoomUI() {
 
 async function handleCreateRoom() {
     try {
+        playMode = PLAY_MODES.ONLINE;
+        localStorage.setItem(STORAGE_KEYS.PLAY_MODE, playMode);
         if (!network.isConnected) await connectToGameServer();
+        setNetworkStatusUI('online', '網路已通');
         await syncLocalPlayersToSdk();
         currentRoom = await network.createRoom({
             maxPlayers: 12,
@@ -1568,15 +1607,22 @@ async function handleCreateRoom() {
         // 自動回到主遊戲畫面，讓玩家直接看到房內狀態與「開始比賽」按鈕
         lobbyModal?.classList.add('hidden');
     } catch (err) {
-        alert(`建立房間失敗：${err.message}`);
+        alert(`開房間沒有成功：\n${formatFriendlyError(err)}`);
     }
 }
 
 async function handleJoinRoom(codeOrId) {
     const code = (codeOrId || '').trim().toUpperCase();
-    if (!code) return;
+    if (!code) {
+        alert('請先在框框裡輸入朋友給你的 6 個字房號喔！');
+        lobbyJoinCodeInput?.focus();
+        return;
+    }
     try {
+        playMode = PLAY_MODES.ONLINE;
+        localStorage.setItem(STORAGE_KEYS.PLAY_MODE, playMode);
         if (!network.isConnected) await connectToGameServer();
+        setNetworkStatusUI('online', '網路已通');
         const asSpectator = Boolean(lobbySpectatorToggle?.checked);
         await syncLocalPlayersToSdk({ spectatorOnly: asSpectator });
         const res = await network.joinRoom(code, { asSpectator });
@@ -1591,13 +1637,19 @@ async function handleJoinRoom(codeOrId) {
         // 自動回到主遊戲畫面，不用停在大廳乾等
         lobbyModal?.classList.add('hidden');
     } catch (err) {
-        alert(`加入房間失敗：${err.message}`);
+        alert(`加入房間沒有成功：\n${formatFriendlyError(err)}`);
     }
 }
 
 lobbyConnectBtn?.addEventListener('click', connectToGameServer);
 lobbyCreateRoomBtn?.addEventListener('click', handleCreateRoom);
 lobbyJoinCodeBtn?.addEventListener('click', () => handleJoinRoom(lobbyJoinCodeInput?.value));
+lobbyJoinCodeInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        handleJoinRoom(lobbyJoinCodeInput.value);
+    }
+});
 document.getElementById('lobby-refresh-rooms-btn')?.addEventListener('click', refreshOpenRoomsList);
 
 lobbyReadyBtn?.addEventListener('click', async () => {
@@ -1634,18 +1686,20 @@ lobbyLeaveRoomBtn?.addEventListener('click', async () => {
 
 lobbyKeyboardBtn?.addEventListener('click', () => {
     window.enableKeyboardMode();
-    if (lobbyConnMeta) lobbyConnMeta.textContent = '已啟用鍵盤模擬裝置 (P1:Q/A, P2:O/L, P3:Z/X, P4:M/,)';
+    if (lobbyConnMeta) lobbyConnMeta.textContent = '✅ 已開啟鍵盤試玩！第 1 人按 Q 或 A 鍵、第 2 人按 O 或 L 鍵就能跳繩！';
 });
 
 // --- NETWORK EVENT SUBSCRIPTIONS ---
 network.on('clock:synced', ({ rttMs }) => {
     if (lobbyConnMeta && network.isConnected) {
-        lobbyConnMeta.textContent = `已連線 (${network.clientInstanceId}) · RTT ${Math.round(rttMs)}ms`;
+        lobbyConnMeta.textContent = `✅ 遊戲伺服器連線正常（網路延遲 ${Math.round(rttMs)} 毫秒）`;
     }
 });
 
 network.on('disconnected', () => {
-    setNetworkStatusUI('offline', '已斷線');
+    if (playMode === PLAY_MODES.ONLINE) {
+        setNetworkStatusUI('offline', '網路斷線');
+    }
 });
 
 function startOnlineMatchTimer(endsAt) {
@@ -1660,7 +1714,9 @@ function startOnlineMatchTimer(endsAt) {
 }
 
 network.on('reconnected', ({ restoredSnapshot } = {}) => {
-    setNetworkStatusUI('online', '已重連');
+    if (playMode === PLAY_MODES.ONLINE) {
+        setNetworkStatusUI('online', '網路已通');
+    }
     currentRoom = network.getCurrentRoom();
     if (restoredSnapshot?.status === 'PLAYING') {
         gamePhase = GAME_PHASES.PLAYING;
@@ -1716,6 +1772,7 @@ network.on('room:updated', async (room) => {
 });
 
 network.on('match:countdown', ({ startAtServerTime }) => {
+    tutorialGuide?.stopGuide();
     playMode = PLAY_MODES.ONLINE;
     gamePhase = GAME_PHASES.COUNTDOWN;
     lobbyModal?.classList.add('hidden');
@@ -1955,24 +2012,20 @@ document.getElementById('save-settings-btn')?.addEventListener('click', async ()
     const selectedPerf = normalizePerformanceMode(document.querySelector('.mode-btn[data-performance-mode].active')?.dataset.performanceMode || performanceMode);
 
     configuredDuration = timeVal;
-    playMode = activePlayMode;
     layoutMode = activeLayoutMode;
     targetPlayerCount = countVal;
 
-    localStorage.setItem(STORAGE_KEYS.PLAY_MODE, playMode);
     localStorage.setItem(STORAGE_KEYS.LAYOUT_MODE, layoutMode);
 
     applyPerformanceMode(selectedPerf);
     if (timerEl) timerEl.textContent = formatTimer(configuredDuration);
+    applyPlayModeSelection(activePlayMode);
 
     if (playMode === PLAY_MODES.ONLINE && network.isConnected && currentRoom) {
         await syncLocalPlayersToSdk().catch(() => {});
     }
 
-    updateRoomBadgeUI();
-    updateLayoutForPhase();
     settingsModal?.classList.add('hidden');
-    refreshStartButtonState();
 });
 
 timeSliderTab?.addEventListener('input', (e) => {
@@ -2010,16 +2063,47 @@ window.enableKeyboardMode = function () {
     refreshConnectionDisplays();
 };
 
+function applyPlayModeSelection(nextMode) {
+    playMode = nextMode === PLAY_MODES.LOCAL ? PLAY_MODES.LOCAL : PLAY_MODES.ONLINE;
+    localStorage.setItem(STORAGE_KEYS.PLAY_MODE, playMode);
+    if (playMode === PLAY_MODES.LOCAL) {
+        setNetworkStatusUI('online', '單機練習');
+    } else if (network.isConnected) {
+        setNetworkStatusUI('online', '網路已通');
+    } else {
+        connectToGameServer().catch(() => {});
+    }
+    updateRoomBadgeUI();
+    updateLayoutForPhase();
+    refreshStartButtonState();
+}
+
 // --- INIT ---
 if (timerEl) timerEl.textContent = formatTimer(configuredDuration);
 refreshConnectionDisplays();
 updateRoomBadgeUI();
 updateLayoutForPhase();
 
-// 雲端模式下開啟頁面即自動背景連線，減少手動操作
 if (playMode === PLAY_MODES.ONLINE) {
     connectToGameServer().catch(() => {});
+} else {
+    setNetworkStatusUI('online', '單機練習');
 }
+
+tutorialGuide = initTutorialGuide({
+    getPlayMode: () => playMode,
+    setPlayMode: (nextMode) => applyPlayModeSelection(nextMode),
+    connectFirstRope: () => connectDevice(1),
+    enableKeyboardDemo: () => window.enableKeyboardMode(),
+    isFirstRopeConnected: () => Boolean(players[1]?.connected),
+    openRoomLobby: () => openLobbyModal(),
+    openSettings: () => {
+        syncSettingsControls();
+        settingsModal?.classList.remove('hidden');
+    },
+    hasActiveRoom: () => Boolean(currentRoom),
+    onClose: () => refreshStartButtonState(),
+});
 
 window.addEventListener('resize', () => {
     scheduleAutoPerformanceRefresh(180);
