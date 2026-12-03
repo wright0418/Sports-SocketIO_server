@@ -1,0 +1,1614 @@
+import {
+    DEFAULT_GAME_CONFIG,
+    GAME_PHASES,
+    LAYOUT_MODES,
+    PLAYER_INDICES,
+    PLAY_MODES,
+    assignArenaSlots,
+    computeRemainingSeconds,
+    createInitialPlayers,
+    formatTimer,
+    getActivePlayerIndices,
+    getBleDeviceName as resolveBleDeviceName,
+    getConnectedAndEligibleIndices,
+    getConnectedIndices as selectConnectedIndices,
+    getDeviceTotalUpdate,
+    normalizeServerUrl,
+    parseDeviceTotalLine,
+    resetRoundState,
+    resolveArenaLayoutClass,
+    resolveFirstPlace,
+} from './gameLogic.js';
+import { createI18n } from './i18n.js';
+import { JumpNetworkClient } from './networkClient.js';
+
+// --- STORAGE KEYS ---
+const STORAGE_KEYS = Object.freeze({
+    PERF_MODE: 'jump4_performance_mode',
+    SERVER_URL: 'jump4_server_url',
+    PLAY_MODE: 'jump4_play_mode',
+    LAYOUT_MODE: 'jump4_layout_mode',
+    PLAYER_NAMES: 'jump4_player_names',
+    BGM_MUTED: 'jump4_bgm_muted',
+});
+
+// --- GLOBAL STATE ---
+let gamePhase = GAME_PHASES.SETUP;
+let configuredDuration = DEFAULT_GAME_CONFIG.duration;
+let targetPlayerCount = DEFAULT_GAME_CONFIG.playerCount;
+let playMode = localStorage.getItem(STORAGE_KEYS.PLAY_MODE) || DEFAULT_GAME_CONFIG.playMode;
+let layoutMode = localStorage.getItem(STORAGE_KEYS.LAYOUT_MODE) || DEFAULT_GAME_CONFIG.layoutMode;
+let savedServerUrl = normalizeServerUrl(localStorage.getItem(STORAGE_KEYS.SERVER_URL) || DEFAULT_GAME_CONFIG.serverUrl);
+let bgmMuted = localStorage.getItem(STORAGE_KEYS.BGM_MUTED) === 'true';
+
+let timeLeft = configuredDuration;
+let timerInterval = null;
+let countdownInterval = null;
+let animationFrame = null;
+let isGridMode = false;
+let currentRoom = null;
+let latestRemoteScores = new Map();
+let activeArenaSlots = [];
+
+// --- PERFORMANCE MODE ---
+const PERFORMANCE_MODES = Object.freeze({
+    AUTO: 'auto',
+    QUALITY: 'quality',
+    SMOOTH: 'smooth',
+});
+
+const normalizePerformanceMode = (mode) => (
+    mode === PERFORMANCE_MODES.AUTO || mode === PERFORMANCE_MODES.SMOOTH || mode === PERFORMANCE_MODES.QUALITY
+        ? mode
+        : PERFORMANCE_MODES.AUTO
+);
+
+const detectDeviceSuggestedPerformanceMode = () => {
+    const viewportWidth = window.innerWidth || 0;
+    const viewportHeight = window.innerHeight || 0;
+    const area = viewportWidth * viewportHeight;
+    const maxSide = Math.max(viewportWidth, viewportHeight);
+    const isAndroid = /Android/i.test(navigator.userAgent || '');
+    const coarsePointer = typeof window.matchMedia === 'function'
+        ? window.matchMedia('(pointer: coarse)').matches
+        : false;
+    const prefersReducedMotion = typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        : false;
+    const androidLargeScreen = isAndroid && coarsePointer && (maxSide >= 1100 || area >= 900000);
+    return (prefersReducedMotion || androidLargeScreen) ? PERFORMANCE_MODES.SMOOTH : PERFORMANCE_MODES.QUALITY;
+};
+
+const resolveEffectivePerformanceMode = (mode) => (
+    mode === PERFORMANCE_MODES.AUTO
+        ? detectDeviceSuggestedPerformanceMode()
+        : (mode === PERFORMANCE_MODES.SMOOTH ? PERFORMANCE_MODES.SMOOTH : PERFORMANCE_MODES.QUALITY)
+);
+
+const readStoredPerformanceMode = () => {
+    try {
+        const value = localStorage.getItem(STORAGE_KEYS.PERF_MODE);
+        return value === PERFORMANCE_MODES.AUTO || value === PERFORMANCE_MODES.SMOOTH || value === PERFORMANCE_MODES.QUALITY
+            ? value
+            : null;
+    } catch (_) {
+        return null;
+    }
+};
+
+let performanceMode = readStoredPerformanceMode() || PERFORMANCE_MODES.AUTO;
+let effectivePerformanceMode = PERFORMANCE_MODES.QUALITY;
+
+const perfProfile = {
+    lowPowerMode: false,
+    canvasScale: 1,
+    particleBurst: 10,
+    maxParticles: 220,
+    particleFade: 0.03,
+    ropeShadowBlur: 15,
+    ropeLineWidth: 4,
+    hudUpdateIntervalMs: 50,
+};
+
+const buildPerformanceProfile = (mode) => {
+    const smooth = mode === PERFORMANCE_MODES.SMOOTH;
+    return smooth
+        ? {
+            lowPowerMode: true,
+            canvasScale: 0.72,
+            particleBurst: 4,
+            maxParticles: 70,
+            particleFade: 0.048,
+            ropeShadowBlur: 0,
+            ropeLineWidth: 3.5,
+            hudUpdateIntervalMs: 110,
+        }
+        : {
+            lowPowerMode: false,
+            canvasScale: 1,
+            particleBurst: 10,
+            maxParticles: 220,
+            particleFade: 0.03,
+            ropeShadowBlur: 15,
+            ropeLineWidth: 4,
+            hudUpdateIntervalMs: 50,
+        };
+};
+
+// --- BLE CONSTANTS ---
+const BLE_SERVICE_UUID = '524cacc0-3c17-d293-8e48-14fe2e4da212';
+const BLE_TX_UUID = '0000d002-0000-1000-8000-00805f9b34fb';
+const BLE_RX_UUID = '0000d001-0000-1000-8000-00805f9b34fb';
+const decoder = new TextDecoder('utf-8');
+const encoder = new TextEncoder();
+
+// --- PLAYERS & NETWORK ---
+const players = createInitialPlayers();
+const network = new JumpNetworkClient();
+
+// Load saved player names
+try {
+    const savedNames = JSON.parse(localStorage.getItem(STORAGE_KEYS.PLAYER_NAMES) || '{}');
+    PLAYER_INDICES.forEach((idx) => {
+        if (typeof savedNames[idx] === 'string' && savedNames[idx].trim()) {
+            players[idx].displayName = savedNames[idx].trim();
+        }
+    });
+} catch (_) { /* ignore */ }
+
+// --- DOM ELEMENTS ---
+const arena = document.getElementById('arena');
+const timerEl = document.getElementById('timer');
+const startBtn = document.getElementById('start-btn');
+const modal = document.getElementById('game-over-modal');
+const winnerText = document.getElementById('winner-text');
+const restartBtn = document.getElementById('restart-btn');
+const rePairBtn = document.getElementById('re-pair-btn');
+const readyOverlay = document.getElementById('ready-overlay');
+const readyCountdownEl = document.getElementById('ready-countdown');
+const bgMusic = document.getElementById('bg-music');
+const bgmToggleBtn = document.getElementById('bgm-toggle-btn');
+
+const netStatusDot = document.getElementById('net-status-dot');
+const netStatusText = document.getElementById('net-status-text');
+const roomBadge = document.getElementById('room-badge');
+const roomBadgeText = document.getElementById('room-badge-text');
+const liveLeaderboard = document.getElementById('live-leaderboard');
+const leaderboardList = document.getElementById('leaderboard-list');
+
+// Lobby Modal DOM
+const lobbyModal = document.getElementById('lobby-modal');
+const lobbyServerUrlInput = document.getElementById('lobby-server-url');
+const lobbyConnectBtn = document.getElementById('lobby-connect-btn');
+const lobbyKeyboardBtn = document.getElementById('lobby-keyboard-btn');
+const lobbyConnMeta = document.getElementById('lobby-conn-meta');
+const lobbyRoomActions = document.getElementById('lobby-room-actions');
+const lobbyCurrentRoom = document.getElementById('lobby-current-room');
+const lobbyCurrentCode = document.getElementById('lobby-current-code');
+const lobbyCurrentStatus = document.getElementById('lobby-current-status');
+const lobbyMemberList = document.getElementById('lobby-member-list');
+const lobbyReadyBtn = document.getElementById('lobby-ready-btn');
+const lobbyHostStartBtn = document.getElementById('lobby-host-start-btn');
+const lobbyLeaveRoomBtn = document.getElementById('lobby-leave-room-btn');
+const lobbyRoomsList = document.getElementById('lobby-rooms-list');
+const lobbyCreateRoomBtn = document.getElementById('lobby-create-room-btn');
+const lobbyJoinCodeInput = document.getElementById('lobby-join-code-input');
+const lobbyJoinCodeBtn = document.getElementById('lobby-join-code-btn');
+const lobbySpectatorToggle = document.getElementById('lobby-spectator-toggle');
+
+// Settings Modal DOM
+const settingsModal = document.getElementById('settings-modal');
+const playerCountSelect = document.getElementById('player-count-select');
+const performanceModeSelect = document.getElementById('performance-mode-select');
+const timeSliderTab = document.getElementById('time-slider-tab');
+const timeDisplayTab = document.getElementById('time-display-tab');
+
+const i18n = createI18n();
+const t = (key, params = {}) => i18n.t(key, params);
+
+const getUI = (idx) => ({
+    panel: document.getElementById(`p${idx}-panel`),
+    roleTag: document.getElementById(`p${idx}-role-tag`),
+    core: document.getElementById(`p${idx}-core`),
+    coreLabel: document.getElementById(`p${idx}-core-label`),
+    label: document.getElementById(`p${idx}-label`),
+    connStatus: document.getElementById(`p${idx}-conn-status`),
+    connectBtn: document.getElementById(`p${idx}-connect-btn`),
+    connectWidget: document.getElementById(`p${idx}-connect-widget`),
+    hudSpeed: document.getElementById(`p${idx}-speed`),
+    hudCount: document.getElementById(`p${idx}-count`),
+    hudBar: document.getElementById(`p${idx}-bar`),
+    readyBox: document.getElementById(`p${idx}-ready-box`),
+});
+
+// --- PERFORMANCE MODE APPLICATION ---
+function applyPerformanceMode(mode, { persist = true, resizeCanvases = true } = {}) {
+    performanceMode = normalizePerformanceMode(mode);
+    effectivePerformanceMode = resolveEffectivePerformanceMode(performanceMode);
+    Object.assign(perfProfile, buildPerformanceProfile(effectivePerformanceMode));
+    document.body.classList.toggle('perf-lite', perfProfile.lowPowerMode);
+
+    if (persist) {
+        try { localStorage.setItem(STORAGE_KEYS.PERF_MODE, performanceMode); } catch (_) { /* ignore */ }
+    }
+
+    PLAYER_INDICES.forEach((idx) => {
+        const playerObj = players[idx]?.obj;
+        if (!playerObj) return;
+        playerObj.renderScale = perfProfile.canvasScale;
+        if (resizeCanvases) playerObj.resizeCanvas();
+    });
+}
+
+let perfResizeTimer = null;
+function scheduleAutoPerformanceRefresh(delayMs = 180) {
+    if (performanceMode !== PERFORMANCE_MODES.AUTO) return;
+    if (perfResizeTimer) clearTimeout(perfResizeTimer);
+    perfResizeTimer = setTimeout(() => applyPerformanceMode(PERFORMANCE_MODES.AUTO, { persist: false }), delayMs);
+}
+
+applyPerformanceMode(performanceMode, { persist: false, resizeCanvases: false });
+
+// --- BGM CONTROLS ---
+function updateBgmButtonUI() {
+    if (!bgmToggleBtn) return;
+    bgmToggleBtn.textContent = bgmMuted ? '🔇' : '🔊';
+    if (bgMusic) bgMusic.muted = bgmMuted;
+}
+
+if (bgmToggleBtn) {
+    bgmToggleBtn.addEventListener('click', () => {
+        bgmMuted = !bgmMuted;
+        localStorage.setItem(STORAGE_KEYS.BGM_MUTED, String(bgmMuted));
+        updateBgmButtonUI();
+        if (!bgmMuted && gamePhase === GAME_PHASES.PLAYING && bgMusic) {
+            bgMusic.play().catch(() => {});
+        }
+    });
+}
+updateBgmButtonUI();
+
+// --- AUDIO BUZZER ---
+const AudioContext = window.AudioContext || window.webkitAudioContext;
+let audioCtx;
+
+function playBuzzer(type) {
+    try {
+        if (!audioCtx) audioCtx = new AudioContext();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        osc.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+
+        if (type === 'countdown') {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+            gainNode.gain.setValueAtTime(0.08, audioCtx.currentTime);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.18);
+        } else if (type === 'start') {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+            gainNode.gain.setValueAtTime(0.15, audioCtx.currentTime);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.5);
+        }
+    } catch (_) { /* ignore */ }
+}
+
+// --- BLE CONNECTION ---
+async function connectDevice(idx) {
+    const p = players[idx];
+    if (!navigator.bluetooth) {
+        alert(t('notSupportedBluetooth'));
+        return;
+    }
+
+    if (p.connected && p.device?.gatt?.connected) {
+        if (!confirm(t('reconnectConfirm', { index: idx }))) return;
+        try { await p.device.gatt.disconnect(); } catch (_) { /* ignore */ }
+    }
+
+    try {
+        const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE_SERVICE_UUID] }] });
+        for (const otherIdx of PLAYER_INDICES) {
+            if (otherIdx !== idx && players[otherIdx].device && players[otherIdx].device.id === device.id) {
+                alert(t('deviceInUse'));
+                return;
+            }
+        }
+
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService(BLE_SERVICE_UUID);
+        const txChar = await service.getCharacteristic(BLE_TX_UUID);
+        await txChar.startNotifications();
+        txChar.addEventListener('characteristicvaluechanged', (e) => handleDataInput(idx, e.target.value));
+        p.txChar = txChar;
+
+        const rxChar = await service.getCharacteristic(BLE_RX_UUID);
+        p.rxChar = rxChar;
+
+        device.addEventListener('gattserverdisconnected', () => {
+            p.connected = false;
+            p.txChar = null;
+            p.rxChar = null;
+            if (p.sdkPlayerId && network.isConnected) {
+                network.updateDeviceStatus({
+                    deviceId: device.name || `BLE_${idx}`,
+                    connectionStatus: 'DISCONNECTED',
+                    assignedPlayerId: p.sdkPlayerId,
+                });
+            }
+            refreshConnectionDisplays();
+        });
+
+        p.device = device;
+        p.connected = true;
+        if (p.sdkPlayerId && network.isConnected) {
+            network.updateDeviceStatus({
+                deviceId: device.name || `BLE_${idx}`,
+                connectionStatus: 'CONNECTED',
+                assignedPlayerId: p.sdkPlayerId,
+            });
+        }
+        refreshConnectionDisplays();
+    } catch (e) {
+        console.warn(`[P${idx}] BLE connect failed:`, e.message);
+    }
+}
+
+function handleDataInput(idx, value) {
+    if (gamePhase === GAME_PHASES.ENDED) return;
+    const str = decoder.decode(value);
+    const p = players[idx];
+
+    p.buffer += str;
+    if (p.buffer.includes('\n')) {
+        const lines = p.buffer.split('\n');
+        p.buffer = lines.pop();
+        for (const line of lines) {
+            processLine(idx, line.trim());
+        }
+    } else if (p.buffer.length > 50) {
+        p.buffer = '';
+    }
+}
+
+function processLine(idx, line) {
+    if (!line) return;
+    const deviceTotal = parseDeviceTotalLine(line);
+    if (deviceTotal !== null) {
+        const pObj = players[idx].obj;
+        const update = getDeviceTotalUpdate(pObj.count, deviceTotal);
+        if (update.type === 'increment' && gamePhase === GAME_PHASES.PLAYING) {
+            for (let i = 0; i < update.diff; i++) {
+                triggerLocalPlayerJump(idx);
+            }
+        } else if (update.type === 'reset') {
+            pObj.count = update.nextCount;
+            const ui = getUI(idx);
+            if (ui.hudCount) ui.hudCount.textContent = pObj.count;
+        }
+    } else if (line === 'JUMP') {
+        if (gamePhase === GAME_PHASES.PLAYING) triggerLocalPlayerJump(idx);
+    } else if (line === 'READY') {
+        const p = players[idx];
+        const ui = getUI(idx);
+        if (gamePhase === GAME_PHASES.COUNTDOWN && ui.readyBox) {
+            const deviceName = getBleDeviceName(idx);
+            ui.readyBox.textContent = t('readyCardReady', { index: idx, name: deviceName });
+            ui.readyBox.style.borderColor = p.color;
+            ui.readyBox.style.boxShadow = `0 0 10px ${p.color}`;
+        }
+    }
+}
+
+async function sendToDevice(idx, cmd) {
+    const p = players[idx];
+    if (p.connected && p.rxChar) {
+        try {
+            await p.rxChar.writeValueWithoutResponse(encoder.encode(cmd));
+        } catch (e) {
+            console.warn(`[P${idx}] BLE send failed:`, e);
+        }
+    }
+}
+
+function getBleDeviceName(idx) {
+    return resolveBleDeviceName(players[idx], idx);
+}
+
+function getConnectedAndLoggedInIndices() {
+    return getConnectedAndEligibleIndices(players, { targetPlayerCount });
+}
+
+// --- PLAYER CLASS (CANVAS & CORE ANIMATION) ---
+class Player {
+    constructor(id) {
+        this.ctxObj = players[id];
+        this.id = id;
+        this.canvas = document.getElementById(this.ctxObj.canvasId);
+        this.ctx = this.canvas ? this.canvas.getContext('2d', { alpha: true, desynchronized: true }) : null;
+        this.core = document.getElementById(this.ctxObj.coreId);
+        this.color = this.ctxObj.color;
+        this.ui = getUI(this.id);
+        this.renderScale = perfProfile.canvasScale;
+        this.lastHudRenderTs = 0;
+        this.lastHudSpeedText = '';
+        this.lastHudBarPct = -1;
+        this.jumpAnimation = null;
+
+        this.count = 0;
+        this.jumpHistory = [];
+        this.speed = 0;
+        this.particles = [];
+        this.ropeAngle = Math.PI / 2;
+        this.resizeCanvas();
+    }
+
+    resizeCanvas() {
+        if (!this.canvas) return;
+        const parent = this.canvas.parentElement;
+        if (parent) {
+            const nextWidth = Math.max(1, Math.floor(parent.clientWidth * this.renderScale));
+            const nextHeight = Math.max(1, Math.floor(parent.clientHeight * this.renderScale));
+            if (this.canvas.width !== nextWidth) this.canvas.width = nextWidth;
+            if (this.canvas.height !== nextHeight) this.canvas.height = nextHeight;
+        }
+    }
+
+    jump() {
+        this.count++;
+        this.animateJumpVisual();
+        this.jumpHistory.push(performance.now());
+        if (this.ui.hudCount) this.ui.hudCount.textContent = this.count;
+    }
+
+    animateJumpVisual() {
+        this.spawnParticles();
+        if (this.core && typeof this.core.animate === 'function') {
+            if (this.jumpAnimation) this.jumpAnimation.cancel();
+            this.jumpAnimation = this.core.animate([
+                { transform: 'translate(-50%, -50%) scale(1, 1)' },
+                { transform: 'translate(-50%, -44%) scale(1.08, 0.92)', offset: 0.2 },
+                { transform: 'translate(-50%, -62%) scale(0.96, 1.06)', offset: 0.5 },
+                { transform: 'translate(-50%, -48%) scale(1.04, 0.96)', offset: 0.8 },
+                { transform: 'translate(-50%, -50%) scale(1, 1)' },
+            ], {
+                duration: 200,
+                easing: 'ease-in-out',
+            });
+            this.jumpAnimation.onfinish = () => {
+                this.jumpAnimation = null;
+            };
+        }
+    }
+
+    spawnParticles() {
+        if (!this.canvas) return;
+        const burst = perfProfile.particleBurst;
+        if (this.particles.length > perfProfile.maxParticles - burst) {
+            const overflow = this.particles.length - (perfProfile.maxParticles - burst);
+            if (overflow > 0) this.particles.splice(0, overflow);
+        }
+
+        const cx = this.canvas.width / 2;
+        const cy = this.canvas.height * 0.78;
+        for (let i = 0; i < burst; i++) {
+            this.particles.push({
+                x: cx,
+                y: cy,
+                vx: ((Math.random() - 0.5) * 8) * this.renderScale,
+                vy: ((Math.random() - 1) * 8 - 2) * this.renderScale,
+                alpha: 1,
+                size: 4 * this.renderScale,
+                color: this.color,
+            });
+        }
+    }
+
+    update(now = performance.now(), { externalSpeed = null } = {}) {
+        if (externalSpeed !== null) {
+            this.speed = externalSpeed;
+        } else {
+            while (this.jumpHistory.length > 0 && now - this.jumpHistory[0] > 5000) {
+                this.jumpHistory.shift();
+            }
+            const windowSz = 2000;
+            let recent = 0;
+            for (let i = this.jumpHistory.length - 1; i >= 0; i--) {
+                if (now - this.jumpHistory[i] <= windowSz) recent++;
+                else break;
+            }
+            this.speed = recent / (windowSz / 1000);
+        }
+
+        if (now - this.lastHudRenderTs >= perfProfile.hudUpdateIntervalMs) {
+            const speedText = this.speed.toFixed(1);
+            if (this.ui.hudSpeed && speedText !== this.lastHudSpeedText) {
+                this.ui.hudSpeed.textContent = speedText;
+                this.lastHudSpeedText = speedText;
+            }
+            if (this.ui.hudBar) {
+                const pctRounded = Math.round(Math.min((this.speed / 5) * 100, 100));
+                if (pctRounded !== this.lastHudBarPct) {
+                    this.ui.hudBar.style.width = `${pctRounded}%`;
+                    this.lastHudBarPct = pctRounded;
+                }
+            }
+            this.lastHudRenderTs = now;
+        }
+
+        if (this.speed > 0.1) {
+            this.ropeAngle += (0.2 + this.speed * 0.05);
+        } else {
+            const target = Math.PI / 2;
+            this.ropeAngle = this.ropeAngle % (Math.PI * 2);
+            this.ropeAngle += (target - this.ropeAngle) * 0.1;
+        }
+
+        if (this.ctx && this.canvas) {
+            this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+            this.drawRope();
+            for (let i = this.particles.length - 1; i >= 0; i--) {
+                const p = this.particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.alpha -= perfProfile.particleFade;
+                if (p.alpha <= 0) {
+                    this.particles.splice(i, 1);
+                } else {
+                    this.ctx.globalAlpha = p.alpha;
+                    this.ctx.fillStyle = p.color;
+                    this.ctx.beginPath();
+                    this.ctx.arc(p.x, p.y, p.size ?? (4 * this.renderScale), 0, Math.PI * 2);
+                    this.ctx.fill();
+                }
+            }
+            this.ctx.globalAlpha = 1;
+        }
+    }
+
+    drawRope() {
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        const imgCenterX = w * 0.5;
+        const scale = isGridMode ? 0.58 : 1.0;
+        const unit = this.renderScale * scale;
+        const imgCenterY = h * (isGridMode ? 0.50 : 0.52);
+
+        const anchorY = imgCenterY - (20 * unit);
+        const anchorXOffset = 130 * unit;
+        const radius = 250 * unit;
+
+        const startX = imgCenterX - anchorXOffset;
+        const endX = imgCenterX + anchorXOffset;
+        const ropeY = Math.sin(this.ropeAngle) * radius;
+        const isBehind = ropeY < 0;
+        const midY = anchorY + ropeY;
+
+        this.ctx.beginPath();
+        this.ctx.moveTo(startX, anchorY);
+        this.ctx.quadraticCurveTo(imgCenterX, midY, endX, anchorY);
+        this.ctx.lineWidth = perfProfile.ropeLineWidth * this.renderScale;
+        this.ctx.strokeStyle = '#FFFFFF';
+        this.ctx.shadowColor = this.color;
+        this.ctx.shadowBlur = perfProfile.ropeShadowBlur * this.renderScale;
+        this.ctx.lineCap = 'round';
+        this.ctx.globalAlpha = isBehind ? 0.3 : 1.0;
+        this.ctx.stroke();
+
+        this.ctx.shadowBlur = 0;
+        this.ctx.globalAlpha = 1.0;
+    }
+}
+
+PLAYER_INDICES.forEach((idx) => {
+    players[idx].obj = new Player(idx);
+});
+
+// --- LOCAL JUMP + ONLINE TICK EMISSION ---
+function triggerLocalPlayerJump(idx) {
+    const p = players[idx];
+    if (!p?.obj || gamePhase !== GAME_PHASES.PLAYING) return;
+    p.obj.jump();
+
+    if (playMode === PLAY_MODES.ONLINE && network.isConnected && p.sdkPlayerId) {
+        const rpm = Math.min(600, Math.round(p.obj.speed * 60));
+        network.emitJumpTick(p.sdkPlayerId, {
+            totalJumps: p.obj.count,
+            deltaJumps: 1,
+            rpm,
+            energy: p.obj.count * 2,
+        });
+    }
+}
+
+// --- WINNER TROPHIES & HUD ---
+function clearWinnerTrophies() {
+    PLAYER_INDICES.forEach((idx) => {
+        const trophy = document.getElementById(`p${idx}-trophy`);
+        const panel = document.getElementById(`p${idx}-panel`);
+        if (trophy) trophy.classList.add('hidden');
+        if (panel) panel.classList.remove('first-place');
+    });
+}
+
+function markFirstPlace(winnerIndices) {
+    clearWinnerTrophies();
+    winnerIndices.forEach((idx) => {
+        const trophy = document.getElementById(`p${idx}-trophy`);
+        const panel = document.getElementById(`p${idx}-panel`);
+        if (trophy) trophy.classList.remove('hidden');
+        if (panel) panel.classList.add('first-place');
+    });
+}
+
+function resetScoreDisplays() {
+    PLAYER_INDICES.forEach((idx) => {
+        const ui = getUI(idx);
+        const pObj = players[idx].obj;
+        resetRoundState(pObj);
+        if (ui.hudCount) ui.hudCount.textContent = '0';
+        if (ui.hudSpeed) ui.hudSpeed.textContent = '0.0';
+        if (ui.hudBar) ui.hudBar.style.width = '0%';
+    });
+    latestRemoteScores.clear();
+}
+
+function refreshConnectionDisplays() {
+    PLAYER_INDICES.forEach((idx) => {
+        const p = players[idx];
+        const ui = getUI(idx);
+        if (ui.connStatus) {
+            if (p.connected) {
+                const deviceName = getBleDeviceName(idx);
+                ui.connStatus.textContent = deviceName;
+                ui.connStatus.style.color = '#4ade80';
+            } else {
+                ui.connStatus.textContent = t('disconnected');
+                ui.connStatus.style.color = '#f87171';
+            }
+        }
+        if (ui.connectBtn) ui.connectBtn.disabled = false;
+    });
+    refreshStartButtonState();
+}
+
+// --- ARENA LAYOUT & ONLINE SLOTS ---
+function updateLayoutForPhase() {
+    const activeLocalIndices = getActivePlayerIndices(targetPlayerCount);
+    let visibleCount = activeLocalIndices.length;
+
+    if (playMode === PLAY_MODES.ONLINE && currentRoom) {
+        const localSlots = activeLocalIndices.map((idx) => players[idx]);
+        const { slots, overflowRemote } = assignArenaSlots(localSlots, currentRoom.players || []);
+        activeArenaSlots = slots;
+        visibleCount = Math.max(1, slots.length);
+
+        PLAYER_INDICES.forEach((slotNum) => {
+            const ui = getUI(slotNum);
+            const slot = slots.find((s) => s.slotIdx === slotNum);
+            if (!ui.panel) return;
+
+            if (!slot) {
+                ui.panel.classList.add('hidden');
+                return;
+            }
+            ui.panel.classList.remove('hidden');
+
+            if (slot.kind === 'local') {
+                if (ui.roleTag) {
+                    ui.roleTag.textContent = '本機';
+                    ui.roleTag.classList.remove('remote');
+                }
+                if (ui.coreLabel) ui.coreLabel.textContent = `P${slot.player.id}`;
+                if (ui.label) ui.label.textContent = slot.player.displayName || `玩家 ${slot.player.id}`;
+                if (ui.connectWidget) ui.connectWidget.classList.remove('hidden');
+            } else {
+                if (ui.roleTag) {
+                    ui.roleTag.textContent = '☁️ 遠端';
+                    ui.roleTag.classList.add('remote');
+                }
+                if (ui.coreLabel) ui.coreLabel.textContent = 'NET';
+                if (ui.label) ui.label.textContent = slot.player.displayName || '遠端玩家';
+                if (ui.connectWidget) ui.connectWidget.classList.add('hidden');
+            }
+        });
+
+        if (liveLeaderboard) {
+            liveLeaderboard.classList.toggle('hidden', overflowRemote.length === 0 && (currentRoom.players?.length || 0) <= 4);
+        }
+    } else {
+        activeArenaSlots = activeLocalIndices.map((idx) => ({ slotIdx: idx, kind: 'local', player: players[idx] }));
+        PLAYER_INDICES.forEach((idx) => {
+            const ui = getUI(idx);
+            if (!ui.panel) return;
+            const isActive = activeLocalIndices.includes(idx);
+            ui.panel.classList.toggle('hidden', !isActive);
+            if (ui.roleTag) {
+                ui.roleTag.textContent = '本機';
+                ui.roleTag.classList.remove('remote');
+            }
+            if (ui.coreLabel) ui.coreLabel.textContent = `P${idx}`;
+            if (ui.label) ui.label.textContent = players[idx].displayName || t('playerLabel', { index: idx });
+            if (ui.connectWidget) ui.connectWidget.classList.remove('hidden');
+        });
+        if (liveLeaderboard) liveLeaderboard.classList.add('hidden');
+    }
+
+    const layoutClass = resolveArenaLayoutClass(layoutMode, visibleCount);
+    arena.className = layoutClass;
+    isGridMode = Boolean(layoutClass);
+
+    requestAnimationFrame(() => {
+        PLAYER_INDICES.forEach((idx) => {
+            const ui = getUI(idx);
+            if (ui.panel && !ui.panel.classList.contains('hidden')) {
+                players[idx].obj.resizeCanvas();
+            }
+        });
+    });
+}
+
+function refreshStartButtonState() {
+    const busy = gamePhase === GAME_PHASES.PLAYING || gamePhase === GAME_PHASES.COUNTDOWN;
+
+    if (gamePhase === GAME_PHASES.ENDED) {
+        startBtn.disabled = true;
+        startBtn.style.display = 'inline-block';
+        startBtn.style.opacity = 0.8;
+        startBtn.style.animation = 'none';
+        startBtn.textContent = t('timeUp');
+        return;
+    }
+
+    if (playMode === PLAY_MODES.ONLINE) {
+        if (!currentRoom) {
+            startBtn.disabled = false;
+            startBtn.style.display = 'inline-block';
+            startBtn.style.animation = 'none';
+            startBtn.textContent = '🌐 加入房間';
+            return;
+        }
+        startBtn.style.display = 'inline-block';
+        if (busy) {
+            startBtn.disabled = true;
+            startBtn.textContent = t('startPlaying');
+            startBtn.style.animation = 'none';
+        } else if (network.isHost()) {
+            const readyToStart = currentRoom.status === 'READY';
+            startBtn.disabled = !readyToStart;
+            startBtn.textContent = readyToStart ? '🚀 開始比賽' : '等待全員準備';
+            startBtn.style.animation = readyToStart ? 'pulse 1.5s infinite' : 'none';
+        } else {
+            startBtn.disabled = false;
+            startBtn.textContent = '✓ 準備 / 大廳';
+            startBtn.style.animation = 'none';
+        }
+        return;
+    }
+
+    // Local mode
+    const activeIndices = getConnectedAndLoggedInIndices();
+    const validStart = activeIndices.length === targetPlayerCount && targetPlayerCount >= 1;
+    startBtn.disabled = !validStart || busy;
+    if (!validStart && !busy) {
+        startBtn.style.display = 'none';
+    } else {
+        startBtn.style.display = 'inline-block';
+        startBtn.style.opacity = startBtn.disabled && !busy ? 0.5 : 1;
+    }
+
+    if (busy) {
+        startBtn.textContent = t('startPlaying');
+    } else if (validStart) {
+        startBtn.textContent = t('startReady');
+        startBtn.style.animation = 'pulse 1.5s infinite';
+        if (gamePhase === GAME_PHASES.SETUP) {
+            triggerWaitStartOverlay();
+        }
+    } else {
+        startBtn.style.animation = 'none';
+    }
+}
+
+// --- GAME LOOP ---
+const gameLoop = () => {
+    if (gamePhase === GAME_PHASES.PLAYING) {
+        const now = performance.now();
+        activeArenaSlots.forEach((slot) => {
+            const pObj = players[slot.slotIdx]?.obj;
+            if (!pObj) return;
+            if (slot.kind === 'remote') {
+                const entry = latestRemoteScores.get(slot.player.playerId);
+                const extSpeed = entry ? (Number(entry.rpm || 0) / 60) : 0;
+                pObj.update(now, { externalSpeed: extSpeed });
+            } else {
+                pObj.update(now);
+            }
+        });
+    }
+    animationFrame = requestAnimationFrame(gameLoop);
+};
+gameLoop();
+
+// --- LOCAL & ONLINE MATCH FLOW ---
+function startLocalGame() {
+    const activeIndices = getConnectedAndLoggedInIndices();
+    if (activeIndices.length < 1) return;
+
+    gamePhase = GAME_PHASES.PLAYING;
+    clearWinnerTrophies();
+    if (modal) modal.style.display = 'none';
+    timeLeft = configuredDuration;
+    if (timerEl) timerEl.textContent = formatTimer(timeLeft);
+    refreshStartButtonState();
+    updateLayoutForPhase();
+
+    if (bgMusic && !bgmMuted) {
+        bgMusic.volume = 0.45;
+        bgMusic.play().catch(() => {});
+    }
+
+    activeIndices.forEach((idx) => {
+        resetRoundState(players[idx].obj);
+        const ui = getUI(idx);
+        if (ui.hudCount) ui.hudCount.textContent = '0';
+    });
+
+    if (readyOverlay) readyOverlay.style.display = 'none';
+
+    if (timerInterval) clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+        timeLeft--;
+        if (timerEl) timerEl.textContent = formatTimer(timeLeft);
+        if (timeLeft <= 0) {
+            endLocalGame();
+        }
+    }, 1000);
+}
+
+function endLocalGame() {
+    clearInterval(timerInterval);
+    gamePhase = GAME_PHASES.ENDED;
+    const activeIndices = getConnectedAndLoggedInIndices();
+    activeIndices.forEach((idx) => sendToDevice(idx, 'set end\r\n'));
+
+    const scores = activeIndices.map((idx) => ({ idx, score: players[idx].obj.count }));
+    showGameOverResult(scores);
+}
+
+function showGameOverResult(scoreEntries, { useDisplayName = false } = {}) {
+    clearWinnerTrophies();
+    if (!scoreEntries || scoreEntries.length === 0) {
+        winnerText.textContent = t('invalidMatch');
+        winnerText.style.color = '#fff';
+        modal.style.display = 'flex';
+        refreshStartButtonState();
+        return;
+    }
+
+    const { winners } = resolveFirstPlace(scoreEntries);
+    const trophyIndices = winners.map((w) => w.idx).filter((idx) => Number.isInteger(idx) && idx >= 1 && idx <= 4);
+    markFirstPlace(trophyIndices);
+
+    if (winners.length > 1) {
+        const names = winners.map((w) => (useDisplayName && w.name ? w.name : `P${w.idx}`)).join(' & ');
+        winnerText.textContent = t('firstPlaceTie', { players: names });
+        winnerText.style.color = '#fff';
+    } else {
+        const w = winners[0];
+        if (useDisplayName && w.name) {
+            winnerText.textContent = `🏆 ${w.name} 獲勝!`;
+        } else {
+            winnerText.textContent = t('firstPlaceSingle', { index: w.idx });
+        }
+        winnerText.style.color = players[w.idx]?.color || '#facc15';
+    }
+
+    modal.style.display = 'flex';
+    refreshStartButtonState();
+}
+
+function triggerWaitStartOverlay() {
+    gamePhase = GAME_PHASES.WAIT_START;
+    updateLayoutForPhase();
+    const activeIndices = getConnectedAndLoggedInIndices();
+
+    readyOverlay.style.display = 'flex';
+    readyCountdownEl.textContent = '';
+    document.getElementById('ready-title').textContent = t('readyAllConnectedTitle');
+
+    PLAYER_INDICES.forEach((idx) => {
+        const card = document.getElementById(`p${idx}-ready-box`);
+        if (card) {
+            card.classList.toggle('hidden', !activeIndices.includes(idx));
+            const deviceName = getBleDeviceName(idx);
+            card.textContent = t('readyConnectedCard', { index: idx, name: deviceName });
+        }
+    });
+
+    const overlayStartBtn = document.getElementById('overlay-big-start-btn');
+    if (overlayStartBtn) overlayStartBtn.style.display = 'block';
+}
+
+startBtn.addEventListener('click', async () => {
+    if (playMode === PLAY_MODES.ONLINE) {
+        if (!currentRoom) {
+            openLobbyModal();
+            return;
+        }
+        if (network.isHost() && currentRoom.status === 'READY') {
+            try {
+                await network.requestMatchStart(3000);
+            } catch (err) {
+                alert(err.message);
+            }
+        } else {
+            openLobbyModal();
+        }
+        return;
+    }
+    if (gamePhase === GAME_PHASES.SETUP) triggerWaitStartOverlay();
+});
+
+const overlayBigStartBtn = document.getElementById('overlay-big-start-btn');
+if (overlayBigStartBtn) {
+    overlayBigStartBtn.addEventListener('click', () => {
+        overlayBigStartBtn.style.display = 'none';
+        gamePhase = GAME_PHASES.COUNTDOWN;
+
+        const activeIndices = getConnectedAndLoggedInIndices();
+        activeIndices.forEach((idx) => sendToDevice(idx, 'Reset\r\n'));
+
+        let val = 5;
+        readyCountdownEl.textContent = val;
+        playBuzzer('countdown');
+
+        if (countdownInterval) clearInterval(countdownInterval);
+        countdownInterval = setInterval(() => {
+            val--;
+            if (val > 0) {
+                readyCountdownEl.textContent = val;
+                playBuzzer('countdown');
+            } else {
+                clearInterval(countdownInterval);
+                readyCountdownEl.textContent = t('countdownGo');
+                playBuzzer('start');
+                activeIndices.forEach((idx) => sendToDevice(idx, 'get cycle\r\n'));
+                setTimeout(() => startLocalGame(), 500);
+            }
+        }, 1000);
+    });
+}
+
+restartBtn.addEventListener('click', async () => {
+    modal.style.display = 'none';
+    gamePhase = GAME_PHASES.SETUP;
+    clearWinnerTrophies();
+    resetScoreDisplays();
+
+    if (playMode === PLAY_MODES.ONLINE && currentRoom) {
+        if (network.isHost()) {
+            try {
+                await network.resetRoom({ durationMs: configuredDuration * 1000 });
+            } catch (err) {
+                console.warn('resetRoom failed:', err);
+            }
+        }
+        updateLayoutForPhase();
+        refreshStartButtonState();
+        return;
+    }
+
+    if (timerEl) timerEl.textContent = formatTimer(configuredDuration);
+    updateLayoutForPhase();
+    refreshStartButtonState();
+});
+
+if (rePairBtn) {
+    rePairBtn.addEventListener('click', () => {
+        if (confirm(t('repairConfirm'))) {
+            window.location.reload();
+        }
+    });
+}
+
+// --- ONLINE LOBBY & SOCKET.IO INTEGRATION ---
+function setNetworkStatusUI(state, text) {
+    if (netStatusDot) {
+        netStatusDot.className = `status-dot ${state}`;
+    }
+    if (netStatusText) {
+        netStatusText.textContent = text;
+    }
+}
+
+function updateRoomBadgeUI() {
+    if (!roomBadge || !roomBadgeText) return;
+    if (playMode === PLAY_MODES.ONLINE && currentRoom?.roomCode) {
+        roomBadge.classList.remove('hidden');
+        roomBadgeText.textContent = `房號: ${currentRoom.roomCode}`;
+    } else {
+        roomBadge.classList.add('hidden');
+    }
+}
+
+if (roomBadge) {
+    roomBadge.addEventListener('click', () => {
+        if (!currentRoom?.roomCode) return;
+        navigator.clipboard?.writeText(currentRoom.roomCode).then(() => {
+            roomBadgeText.textContent = `已複製: ${currentRoom.roomCode}`;
+            setTimeout(updateRoomBadgeUI, 1500);
+        }).catch(() => {});
+    });
+}
+
+function openLobbyModal() {
+    if (!lobbyModal) return;
+    if (lobbyServerUrlInput) lobbyServerUrlInput.value = savedServerUrl;
+    PLAYER_INDICES.forEach((idx) => {
+        const inp = document.getElementById(`p${idx}-name-input`);
+        if (inp) inp.value = players[idx].displayName || `P${idx}`;
+    });
+    lobbyModal.classList.remove('hidden');
+    if (network.isConnected) {
+        refreshOpenRoomsList();
+    }
+}
+
+document.getElementById('lobby-open-btn')?.addEventListener('click', openLobbyModal);
+document.getElementById('lobby-close-btn')?.addEventListener('click', () => lobbyModal?.classList.add('hidden'));
+
+async function connectToGameServer() {
+    const url = normalizeServerUrl(lobbyServerUrlInput?.value || savedServerUrl);
+    savedServerUrl = url;
+    localStorage.setItem(STORAGE_KEYS.SERVER_URL, url);
+
+    setNetworkStatusUI('connecting', '連線中...');
+    if (lobbyConnMeta) lobbyConnMeta.textContent = `正在連線至 ${url}...`;
+    if (lobbyConnectBtn) lobbyConnectBtn.disabled = true;
+
+    try {
+        const conn = await network.connect(url);
+        setNetworkStatusUI('online', '已連線');
+        if (lobbyConnectBtn) lobbyConnectBtn.textContent = '重新連線';
+        if (lobbyConnMeta) lobbyConnMeta.textContent = `已連線 (${conn.clientInstanceId})`;
+        await refreshOpenRoomsList();
+    } catch (err) {
+        setNetworkStatusUI('offline', '連線失敗');
+        if (lobbyConnMeta) lobbyConnMeta.textContent = `連線失敗：${err.message}`;
+    } finally {
+        if (lobbyConnectBtn) lobbyConnectBtn.disabled = false;
+    }
+}
+
+async function syncLocalPlayersToSdk() {
+    if (!network.isConnected) return;
+    const activeIndices = getActivePlayerIndices(targetPlayerCount);
+    const existing = network.getLocalPlayers();
+
+    // Remove excess players if playerCount shrunk and clear stale sdkPlayerId
+    for (const ep of existing) {
+        const stillNeeded = activeIndices.some((idx) => players[idx].sdkPlayerId === ep.playerId);
+        if (!stillNeeded) {
+            await network.removeLocalPlayer(ep.playerId).catch(() => {});
+            PLAYER_INDICES.forEach((idx) => {
+                if (players[idx].sdkPlayerId === ep.playerId) {
+                    players[idx].sdkPlayerId = null;
+                }
+            });
+        }
+    }
+
+    for (const idx of activeIndices) {
+        const p = players[idx];
+        const nameInput = document.getElementById(`p${idx}-name-input`);
+        const displayName = (nameInput?.value || p.displayName || `P${idx}`).trim();
+        p.displayName = displayName;
+
+        if (!p.sdkPlayerId) {
+            const registered = await network.registerLocalPlayer({
+                displayName,
+                deviceId: p.device?.name || (p.connected ? `SIM_${idx}` : undefined),
+            });
+            p.sdkPlayerId = registered.playerId;
+        }
+    }
+    savePlayerNamesToStorage();
+}
+
+function savePlayerNamesToStorage() {
+    const map = {};
+    PLAYER_INDICES.forEach((idx) => {
+        map[idx] = players[idx].displayName;
+    });
+    try { localStorage.setItem(STORAGE_KEYS.PLAYER_NAMES, JSON.stringify(map)); } catch (_) { /* ignore */ }
+}
+
+async function refreshOpenRoomsList() {
+    if (!network.isConnected || !lobbyRoomsList) return;
+    try {
+        const rooms = await network.fetchOpenRooms();
+        renderOpenRoomsList(rooms);
+    } catch (err) {
+        lobbyRoomsList.innerHTML = `<div class="lobby-empty">${err.message}</div>`;
+    }
+}
+
+function renderOpenRoomsList(rooms) {
+    if (!lobbyRoomsList) return;
+    if (!rooms || rooms.length === 0) {
+        lobbyRoomsList.innerHTML = '<div class="lobby-empty">目前沒有開放的房間，點擊「建立房間」開新局！</div>';
+        return;
+    }
+
+    lobbyRoomsList.innerHTML = '';
+    for (const r of rooms) {
+        const item = document.createElement('div');
+        item.className = 'lobby-room-item';
+        const playerCount = (r.players || []).filter((p) => p.role !== 'SPECTATOR').length;
+        item.innerHTML = `
+            <div class="lobby-room-info">
+                <div class="lobby-room-code">${r.roomCode}</div>
+                <div class="lobby-room-sub">人數: ${playerCount}/${r.maxPlayers} · 狀態: ${r.status}</div>
+            </div>
+        `;
+        const joinBtn = document.createElement('button');
+        joinBtn.type = 'button';
+        joinBtn.className = 'ble-btn lobby-primary-btn';
+        joinBtn.textContent = '加入';
+        joinBtn.addEventListener('click', () => handleJoinRoom(r.roomCode));
+        item.appendChild(joinBtn);
+        lobbyRoomsList.appendChild(item);
+    }
+}
+
+function renderCurrentRoomUI() {
+    if (!lobbyRoomActions || !lobbyCurrentRoom) return;
+    if (!currentRoom) {
+        lobbyRoomActions.classList.remove('hidden');
+        lobbyCurrentRoom.classList.add('hidden');
+        updateRoomBadgeUI();
+        return;
+    }
+
+    lobbyRoomActions.classList.add('hidden');
+    lobbyCurrentRoom.classList.remove('hidden');
+    if (lobbyCurrentCode) lobbyCurrentCode.textContent = `房號: ${currentRoom.roomCode}`;
+    if (lobbyCurrentStatus) {
+        const hostTag = network.isHost() ? ' (你是房主)' : '';
+        lobbyCurrentStatus.textContent = `狀態: ${currentRoom.status}${hostTag}`;
+    }
+
+    if (lobbyHostStartBtn) {
+        const canStart = network.isHost() && currentRoom.status === 'READY';
+        lobbyHostStartBtn.classList.toggle('hidden', !canStart);
+    }
+
+    if (lobbyMemberList) {
+        lobbyMemberList.innerHTML = '';
+        for (const m of (currentRoom.players || [])) {
+            const chip = document.createElement('div');
+            chip.className = `lobby-member-chip${m.ready ? ' ready' : ''}`;
+            const roleIcon = m.role === 'SPECTATOR' ? '👁️' : (m.ready ? '✅' : '⏳');
+            chip.textContent = `${roleIcon} ${m.displayName}`;
+            lobbyMemberList.appendChild(chip);
+        }
+    }
+
+    updateRoomBadgeUI();
+}
+
+async function handleCreateRoom() {
+    try {
+        if (!network.isConnected) await connectToGameServer();
+        await syncLocalPlayersToSdk();
+        currentRoom = await network.createRoom({
+            maxPlayers: 12,
+            durationMs: configuredDuration * 1000,
+        });
+        await network.setAllLocalPlayersReady(true);
+        renderCurrentRoomUI();
+        updateLayoutForPhase();
+        refreshStartButtonState();
+    } catch (err) {
+        alert(`建立房間失敗：${err.message}`);
+    }
+}
+
+async function handleJoinRoom(codeOrId) {
+    const code = (codeOrId || '').trim().toUpperCase();
+    if (!code) return;
+    try {
+        if (!network.isConnected) await connectToGameServer();
+        const asSpectator = Boolean(lobbySpectatorToggle?.checked);
+        if (!asSpectator) {
+            await syncLocalPlayersToSdk();
+        }
+        const res = await network.joinRoom(code, { asSpectator });
+        currentRoom = res.room;
+        if (!asSpectator) {
+            await network.setAllLocalPlayersReady(true);
+        }
+        renderCurrentRoomUI();
+        updateLayoutForPhase();
+        refreshStartButtonState();
+    } catch (err) {
+        alert(`加入房間失敗：${err.message}`);
+    }
+}
+
+lobbyConnectBtn?.addEventListener('click', connectToGameServer);
+lobbyCreateRoomBtn?.addEventListener('click', handleCreateRoom);
+lobbyJoinCodeBtn?.addEventListener('click', () => handleJoinRoom(lobbyJoinCodeInput?.value));
+document.getElementById('lobby-refresh-rooms-btn')?.addEventListener('click', refreshOpenRoomsList);
+
+lobbyReadyBtn?.addEventListener('click', async () => {
+    try {
+        await network.setAllLocalPlayersReady(true);
+    } catch (err) {
+        alert(err.message);
+    }
+});
+
+lobbyHostStartBtn?.addEventListener('click', async () => {
+    try {
+        await network.requestMatchStart(3000);
+        lobbyModal?.classList.add('hidden');
+    } catch (err) {
+        alert(err.message);
+    }
+});
+
+lobbyLeaveRoomBtn?.addEventListener('click', async () => {
+    try {
+        await network.leaveRoom();
+        currentRoom = null;
+        latestRemoteScores.clear();
+        gamePhase = GAME_PHASES.SETUP;
+        if (timerEl) timerEl.textContent = formatTimer(configuredDuration);
+        renderCurrentRoomUI();
+        updateLayoutForPhase();
+        refreshStartButtonState();
+    } catch (err) {
+        alert(err.message);
+    }
+});
+
+lobbyKeyboardBtn?.addEventListener('click', () => {
+    window.enableKeyboardMode();
+    if (lobbyConnMeta) lobbyConnMeta.textContent = '已啟用鍵盤模擬裝置 (P1:Q/A, P2:O/L, P3:Z/X, P4:M/,)';
+});
+
+// --- NETWORK EVENT SUBSCRIPTIONS ---
+network.on('clock:synced', ({ rttMs }) => {
+    if (lobbyConnMeta && network.isConnected) {
+        lobbyConnMeta.textContent = `已連線 (${network.clientInstanceId}) · RTT ${Math.round(rttMs)}ms`;
+    }
+});
+
+network.on('disconnected', () => {
+    setNetworkStatusUI('offline', '已斷線');
+});
+
+network.on('reconnected', () => {
+    setNetworkStatusUI('online', '已重連');
+    currentRoom = network.getCurrentRoom();
+    renderCurrentRoomUI();
+    updateLayoutForPhase();
+});
+
+network.on('rooms:updated', ({ rooms }) => {
+    renderOpenRoomsList(rooms);
+});
+
+network.on('room:updated', (room) => {
+    currentRoom = room;
+    if (gamePhase === GAME_PHASES.SETUP && room?.config?.durationMs && timerEl) {
+        timerEl.textContent = formatTimer(Math.round(room.config.durationMs / 1000));
+    }
+    renderCurrentRoomUI();
+    updateLayoutForPhase();
+    refreshStartButtonState();
+});
+
+network.on('match:countdown', ({ startAtServerTime }) => {
+    playMode = PLAY_MODES.ONLINE;
+    gamePhase = GAME_PHASES.COUNTDOWN;
+    lobbyModal?.classList.add('hidden');
+    modal.style.display = 'none';
+    clearWinnerTrophies();
+    resetScoreDisplays();
+    updateLayoutForPhase();
+
+    const activeIndices = getActivePlayerIndices(targetPlayerCount);
+    activeIndices.forEach((idx) => sendToDevice(idx, 'Reset\r\n'));
+
+    readyOverlay.style.display = 'flex';
+    document.getElementById('ready-title').textContent = '☁️ 雲端同步倒數中';
+    if (overlayBigStartBtn) overlayBigStartBtn.style.display = 'none';
+
+    PLAYER_INDICES.forEach((slotNum) => {
+        const card = document.getElementById(`p${slotNum}-ready-box`);
+        const slot = activeArenaSlots.find((s) => s.slotIdx === slotNum);
+        if (!card) return;
+        if (!slot) {
+            card.classList.add('hidden');
+            return;
+        }
+        card.classList.remove('hidden');
+        const label = slot.player?.displayName || `P${slotNum}`;
+        card.textContent = `${slot.kind === 'remote' ? '☁️ ' : ''}${label}\nREADY`;
+    });
+
+    if (countdownInterval) clearInterval(countdownInterval);
+    let lastBeepSec = null;
+    const tickCountdown = () => {
+        const rem = computeRemainingSeconds(startAtServerTime, network.getServerNow());
+        readyCountdownEl.textContent = rem > 0 ? String(rem) : t('countdownGo');
+        if (rem > 0 && rem !== lastBeepSec) {
+            lastBeepSec = rem;
+            playBuzzer('countdown');
+        }
+    };
+    tickCountdown();
+    countdownInterval = setInterval(tickCountdown, 200);
+});
+
+network.on('match:start', (snapshot) => {
+    if (countdownInterval) clearInterval(countdownInterval);
+    gamePhase = GAME_PHASES.PLAYING;
+    readyOverlay.style.display = 'none';
+    playBuzzer('start');
+
+    const activeIndices = getActivePlayerIndices(targetPlayerCount);
+    activeIndices.forEach((idx) => sendToDevice(idx, 'get cycle\r\n'));
+
+    if (bgMusic && !bgmMuted) {
+        bgMusic.volume = 0.45;
+        bgMusic.play().catch(() => {});
+    }
+
+    updateLayoutForPhase();
+    refreshStartButtonState();
+
+    if (timerInterval) clearInterval(timerInterval);
+    const endsAt = snapshot?.endsAt || (network.getServerNow() + configuredDuration * 1000);
+    const tickTimer = () => {
+        const rem = computeRemainingSeconds(endsAt, network.getServerNow());
+        if (timerEl) timerEl.textContent = formatTimer(rem);
+    };
+    tickTimer();
+    timerInterval = setInterval(tickTimer, 250);
+});
+
+function applyRemoteScoreBroadcast(scores) {
+    if (!Array.isArray(scores)) return;
+    for (const entry of scores) {
+        latestRemoteScores.set(entry.playerId, entry);
+        const slot = activeArenaSlots.find(
+            (s) => s.kind === 'remote' && s.player.playerId === entry.playerId,
+        );
+        if (slot) {
+            const pObj = players[slot.slotIdx]?.obj;
+            const ui = getUI(slot.slotIdx);
+            if (pObj) {
+                const prev = pObj.count;
+                pObj.count = entry.jumpCount ?? entry.score ?? 0;
+                if (pObj.count > prev) {
+                    pObj.animateJumpVisual();
+                }
+            }
+            if (ui?.hudCount) ui.hudCount.textContent = String(entry.jumpCount ?? 0);
+        }
+    }
+
+    if (leaderboardList && !liveLeaderboard?.classList.contains('hidden')) {
+        const sorted = [...scores].sort((a, b) => (b.jumpCount ?? 0) - (a.jumpCount ?? 0));
+        leaderboardList.innerHTML = '';
+        sorted.forEach((entry, index) => {
+            const isLocal = PLAYER_INDICES.some((idx) => players[idx].sdkPlayerId === entry.playerId);
+            const row = document.createElement('div');
+            row.className = `leaderboard-item${isLocal ? ' is-local' : ''}`;
+
+            const rankEl = document.createElement('span');
+            rankEl.className = 'leaderboard-rank';
+            rankEl.textContent = `#${index + 1}`;
+
+            const nameEl = document.createElement('span');
+            nameEl.className = 'leaderboard-name';
+            nameEl.textContent = entry.displayName || entry.playerId;
+
+            const scoreEl = document.createElement('span');
+            scoreEl.className = 'leaderboard-score';
+            scoreEl.textContent = String(entry.jumpCount ?? 0);
+
+            row.append(rankEl, nameEl, scoreEl);
+            leaderboardList.appendChild(row);
+        });
+    }
+}
+
+network.on('score:broadcast', ({ scores }) => applyRemoteScoreBroadcast(scores));
+network.on('game:state', (snapshot) => {
+    if (snapshot?.scores) applyRemoteScoreBroadcast(snapshot.scores);
+});
+
+network.on('match:finish', () => {
+    if (timerInterval) clearInterval(timerInterval);
+    gamePhase = GAME_PHASES.ENDED;
+    getActivePlayerIndices(targetPlayerCount).forEach((idx) => sendToDevice(idx, 'set end\r\n'));
+});
+
+network.on('match:result', (result) => {
+    if (timerInterval) clearInterval(timerInterval);
+    gamePhase = GAME_PHASES.ENDED;
+    const participants = result?.participants || [];
+
+    if (participants.length > 0) {
+        const entries = participants.map((p) => {
+            const slot = activeArenaSlots.find((s) =>
+                (s.kind === 'local' ? s.player.sdkPlayerId : s.player.playerId) === p.playerId,
+            );
+            return {
+                idx: slot ? slot.slotIdx : null,
+                name: p.displayName || p.playerId,
+                score: p.jumpCount ?? p.score ?? 0,
+            };
+        });
+        showGameOverResult(entries, { useDisplayName: true });
+        return;
+    }
+
+    const slotScores = activeArenaSlots.map((slot) => ({
+        idx: slot.slotIdx,
+        name: slot.player?.displayName,
+        score: players[slot.slotIdx].obj.count,
+    }));
+    showGameOverResult(slotScores, { useDisplayName: true });
+});
+
+network.on('server:error', (err) => {
+    console.warn('[Server Error]', err);
+});
+
+// --- SETTINGS MODAL ---
+function syncSettingsControls() {
+    document.querySelectorAll('.mode-btn[data-play-mode]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.playMode === playMode);
+    });
+    document.querySelectorAll('.mode-btn[data-layout-mode]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.layoutMode === layoutMode);
+    });
+    document.querySelectorAll('.mode-btn[data-player-count]').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.playerCount) === targetPlayerCount);
+    });
+    if (playerCountSelect) playerCountSelect.value = String(targetPlayerCount);
+    if (timeSliderTab) timeSliderTab.value = String(configuredDuration);
+    if (timeDisplayTab) timeDisplayTab.textContent = t('durationSeconds', { value: configuredDuration });
+
+    document.querySelectorAll('.mode-btn[data-performance-mode]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.performanceMode === performanceMode);
+    });
+    if (performanceModeSelect) performanceModeSelect.value = performanceMode;
+}
+
+document.getElementById('settings-open-btn')?.addEventListener('click', () => {
+    syncSettingsControls();
+    settingsModal?.classList.remove('hidden');
+});
+document.getElementById('settings-cancel-btn')?.addEventListener('click', () => {
+    settingsModal?.classList.add('hidden');
+});
+
+document.querySelectorAll('.mode-btn[data-play-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn[data-play-mode]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+    });
+});
+
+document.querySelectorAll('.mode-btn[data-layout-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn[data-layout-mode]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+    });
+});
+
+document.querySelectorAll('.mode-btn[data-player-count]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn[data-player-count]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (playerCountSelect) playerCountSelect.value = btn.dataset.playerCount;
+    });
+});
+
+document.querySelectorAll('.mode-btn[data-performance-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn[data-performance-mode]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (performanceModeSelect) performanceModeSelect.value = btn.dataset.performanceMode;
+    });
+});
+
+document.getElementById('save-settings-btn')?.addEventListener('click', async () => {
+    const timeVal = parseInt(timeSliderTab?.value || '30', 10);
+    const activePlayMode = document.querySelector('.mode-btn[data-play-mode].active')?.dataset.playMode || playMode;
+    const activeLayoutMode = document.querySelector('.mode-btn[data-layout-mode].active')?.dataset.layoutMode || layoutMode;
+    const countVal = parseInt(document.querySelector('.mode-btn[data-player-count].active')?.dataset.playerCount || '2', 10);
+    const selectedPerf = normalizePerformanceMode(document.querySelector('.mode-btn[data-performance-mode].active')?.dataset.performanceMode || performanceMode);
+
+    configuredDuration = timeVal;
+    playMode = activePlayMode;
+    layoutMode = activeLayoutMode;
+    targetPlayerCount = countVal;
+
+    localStorage.setItem(STORAGE_KEYS.PLAY_MODE, playMode);
+    localStorage.setItem(STORAGE_KEYS.LAYOUT_MODE, layoutMode);
+
+    applyPerformanceMode(selectedPerf);
+    if (timerEl) timerEl.textContent = formatTimer(configuredDuration);
+
+    if (playMode === PLAY_MODES.ONLINE && network.isConnected && currentRoom) {
+        await syncLocalPlayersToSdk().catch(() => {});
+    }
+
+    updateRoomBadgeUI();
+    updateLayoutForPhase();
+    settingsModal?.classList.add('hidden');
+    refreshStartButtonState();
+});
+
+timeSliderTab?.addEventListener('input', (e) => {
+    if (timeDisplayTab) timeDisplayTab.textContent = t('durationSeconds', { value: e.target.value });
+});
+
+// --- BLE BUTTON BINDINGS ---
+PLAYER_INDICES.forEach((idx) => {
+    const ui = getUI(idx);
+    if (ui.connectBtn) ui.connectBtn.addEventListener('click', () => connectDevice(idx));
+});
+
+// --- KEYBOARD DEBUG / SIMULATION ---
+document.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+    const code = e.code;
+    PLAYER_INDICES.forEach((idx) => {
+        if (players[idx].triggerKeys.includes(code)) {
+            if (gamePhase === GAME_PHASES.PLAYING) {
+                triggerLocalPlayerJump(idx);
+            }
+        }
+    });
+});
+
+window.enableKeyboardMode = function () {
+    PLAYER_INDICES.forEach((idx) => {
+        const p = players[idx];
+        if (!p.connected) {
+            p.connected = true;
+            p.device = { name: t('keyboardDeviceName', { index: idx }), gatt: { connected: true } };
+        }
+    });
+    refreshConnectionDisplays();
+};
+
+// --- INIT ---
+if (timerEl) timerEl.textContent = formatTimer(configuredDuration);
+refreshConnectionDisplays();
+updateRoomBadgeUI();
+updateLayoutForPhase();
+
+window.addEventListener('resize', () => {
+    scheduleAutoPerformanceRefresh(180);
+    PLAYER_INDICES.forEach((idx) => players[idx]?.obj?.resizeCanvas());
+});
+window.addEventListener('orientationchange', () => {
+    setTimeout(() => PLAYER_INDICES.forEach((idx) => players[idx]?.obj?.resizeCanvas()), 200);
+    scheduleAutoPerformanceRefresh(280);
+});
