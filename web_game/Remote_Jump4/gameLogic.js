@@ -58,6 +58,8 @@ export function createInitialPlayers() {
             device: null,
             txChar: null,
             rxChar: null,
+            onDataInput: null,
+            onGattDisconnected: null,
             buffer: '',
             color: PLAYER_COLORS[idx],
             coreId: `p${idx}-core`,
@@ -151,14 +153,16 @@ export function normalizeServerUrl(url) {
  * Local players occupy slots first (up to 4), followed by remote players up to 4 total panels.
  * Returns { slots: Array<{ slotIdx, kind: 'local'|'remote', player }>, overflowRemote: Array }
  */
-export function assignArenaSlots(localSlots, remotePlayers) {
+export function assignArenaSlots(localSlots, remotePlayers, { isSpectator = false } = {}) {
     const slots = [];
     const usedIds = new Set();
 
-    for (const local of localSlots) {
-        if (slots.length >= 4) break;
-        slots.push({ slotIdx: slots.length + 1, kind: 'local', player: local });
-        if (local.sdkPlayerId) usedIds.add(local.sdkPlayerId);
+    if (!isSpectator) {
+        for (const local of localSlots) {
+            if (slots.length >= 4) break;
+            slots.push({ slotIdx: slots.length + 1, kind: 'local', player: local });
+            if (local.sdkPlayerId) usedIds.add(local.sdkPlayerId);
+        }
     }
 
     const remainingRemotes = (remotePlayers || []).filter(

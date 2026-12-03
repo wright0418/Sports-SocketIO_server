@@ -61,7 +61,7 @@
                 </div>
                 <div class="player-core" id="p1-core">
                     <div class="core-ring"></div>
-                    <img class="core-avatar" id="p1-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p1" alt="玩家 1 頭像">
+                    <img class="core-avatar" id="p1-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p1" decoding="async" alt="玩家 1 頭像">
                     <div class="core-label hidden" id="p1-core-label">P1</div>
                 </div>
                 <div class="player-label" id="p1-label">玩家 1</div>
@@ -92,7 +92,7 @@
                 </div>
                 <div class="player-core" id="p2-core">
                     <div class="core-ring"></div>
-                    <img class="core-avatar" id="p2-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p2" alt="玩家 2 頭像">
+                    <img class="core-avatar" id="p2-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p2" decoding="async" alt="玩家 2 頭像">
                     <div class="core-label hidden" id="p2-core-label">P2</div>
                 </div>
                 <div class="player-label" id="p2-label">玩家 2</div>
@@ -123,7 +123,7 @@
                 </div>
                 <div class="player-core" id="p3-core">
                     <div class="core-ring"></div>
-                    <img class="core-avatar" id="p3-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p3" alt="玩家 3 頭像">
+                    <img class="core-avatar" id="p3-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p3" decoding="async" alt="玩家 3 頭像">
                     <div class="core-label hidden" id="p3-core-label">P3</div>
                 </div>
                 <div class="player-label" id="p3-label">玩家 3</div>
@@ -154,7 +154,7 @@
                 </div>
                 <div class="player-core" id="p4-core">
                     <div class="core-ring"></div>
-                    <img class="core-avatar" id="p4-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p4" alt="玩家 4 頭像">
+                    <img class="core-avatar" id="p4-avatar" src="https://api.dicebear.com/9.x/bottts/svg?seed=jump-p4" decoding="async" alt="玩家 4 頭像">
                     <div class="core-label hidden" id="p4-core-label">P4</div>
                 </div>
                 <div class="player-label" id="p4-label">玩家 4</div>
@@ -194,9 +194,7 @@
                 <div class="ready-card hidden" id="p4-ready-box">P4 等待中...</div>
             </div>
             <div class="ready-countdown" id="ready-countdown"></div>
-            <button id="overlay-big-start-btn"
-                style="display:none; margin: 20px auto; padding: 15px 40px; font-size: 1.5rem; background: #facc15; color: #000; border: none; border-radius: 8px; cursor: pointer; font-family: 'Orbitron', 'Noto Sans TC', sans-serif; box-shadow: 0 0 15px #facc15; font-weight:bold; animation: pulse 1.5s infinite;">🕹️
-                點擊開始遊戲倒數</button>
+            <button type="button" id="overlay-big-start-btn" class="overlay-big-start-btn">🕹️ 點擊開始遊戲倒數</button>
             <div class="ble-meta" id="ready-hint">按下裝置按鈕或使用鍵盤模擬 (Q/O/Z/M 為 Ready)</div>
             <button type="button" id="overlay-cancel-btn" class="overlay-cancel-btn hidden">返回</button>
         </div>
@@ -208,10 +206,8 @@
         <div id="winner-text">玩家 1 獲勝!</div>
         <div id="auto-restart-hint"></div>
         <div class="end-btn-row">
-            <button id="restart-btn"
-                style="background:white; color:black; padding:14px 32px; border:none; font-size:1.25rem; cursor:pointer; font-family:'Orbitron', 'Noto Sans TC', sans-serif; font-weight:700;">再玩一次</button>
-            <button id="re-pair-btn"
-                style="background:#1f2937; color:#facc15; padding:12px 24px; border:none; font-size:1rem; cursor:pointer; font-family:'Orbitron','Noto Sans TC',sans-serif;">重新配對跳繩</button>
+            <button type="button" id="restart-btn" class="end-action-btn primary">再玩一次</button>
+            <button type="button" id="re-pair-btn" class="end-action-btn secondary">重新配對跳繩</button>
         </div>
     </div>
 
@@ -318,9 +314,8 @@
     </div>
 
     <!-- SETTINGS MODAL -->
-    <div id="settings-modal" class="hidden"
-        style="position:fixed; inset:0; background:rgba(0,0,0,0.88); z-index:90; display:flex; justify-content:center; align-items:center;">
-        <div class="ready-box settings-box" style="width:800px; max-width:90vw; text-align:left;">
+    <div id="settings-modal" class="modal-backdrop hidden">
+        <div class="ready-box settings-box">
             <h3 id="settings-title" style="margin-top:0;">⚙️ 跳繩大亂鬥設定</h3>
             <div class="settings-subtitle" id="settings-subtitle">快速設定：連線模式、UI 版面配置、人數與時間。</div>
 

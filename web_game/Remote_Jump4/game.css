@@ -85,14 +85,11 @@ button#start-btn:hover {
 /* --- MAIN ARENA --- */
 #arena {
     flex: 1;
+    min-width: 0;
     display: flex;
     position: relative;
-    transition: all 0.3s ease;
-}
-
-/* give bottom space so fixed/absolute controls aren't hidden by mobile chrome */
-#arena {
     padding-bottom: calc(72px + var(--safe-bottom));
+    transition: all 0.3s ease;
 }
 
 /* Multi-player compact layout: P1, P2, P3, P4 remain vertical panels from left to right */
@@ -130,29 +127,6 @@ button#start-btn:hover {
     height: 100%;
     z-index: 2;
     pointer-events: none;
-}
-
-/* Player Character Images */
-.player-image {
-    position: absolute;
-    top: 54%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 250px;
-    height: 250px;
-    z-index: 1;
-    opacity: 1;
-    pointer-events: none;
-    filter: drop-shadow(0 0 10px rgba(0, 0, 0, 0.5));
-    transition: transform 0.1s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-    transform-origin: bottom center;
-}
-
-/* Scale down and move lower in 3/4-player vertical mode to avoid COUNT overlap */
-#arena.grid-mode .player-image {
-    width: 140px;
-    height: 140px;
-    top: 51%;
 }
 
 .winner-trophy {
@@ -215,19 +189,6 @@ button#start-btn:hover {
     }
 }
 
-/* Avatar glow / tint to match player color variables */
-#p1-img {
-    box-shadow: 0 0 20px var(--p1-glow), 0 10px 30px rgba(0, 0, 0, 0.6);
-    border-radius: 12px;
-    border: 2px solid rgba(0, 240, 255, 0.08);
-}
-
-#p2-img {
-    box-shadow: 0 0 20px var(--p2-glow), 0 10px 30px rgba(0, 0, 0, 0.6);
-    border-radius: 12px;
-    border: 2px solid rgba(255, 60, 0, 0.08);
-}
-
 /* --- HUD / DASHBOARD (NEW WIDGETS) --- */
 .hud-widgets {
     position: absolute;
@@ -262,27 +223,6 @@ button#start-btn:hover {
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
 }
 
-/* User Name Tag (Above Image) */
-.player-username {
-    position: absolute;
-    /* Position above the player label or image */
-    top: 15%;
-    /* Above .player-label (which is roughly 15-20% calculated via transforms) */
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 1rem;
-    color: #fff;
-    background: rgba(0, 0, 0, 0.5);
-    padding: 4px 12px;
-    border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    z-index: 5;
-    white-space: nowrap;
-    text-shadow: 0 0 5px currentColor;
-    font-family: 'Orbitron', sans-serif;
-    letter-spacing: 1px;
-}
-
 .label {
     font-size: 1.2rem;
     color: #aaa;
@@ -311,15 +251,7 @@ button#start-btn:hover {
 
 /* Grid Mode Scaling */
 #arena.grid-mode .hud-widgets {
-    /* Scale down HUD elements slightly in grid mode */
     font-size: 0.9em;
-}
-
-#arena.grid-mode .player-username {
-    font-size: 0.8rem;
-    top: 10%;
-    /* Adjust for smaller grid */
-    padding: 2px 8px;
 }
 
 #arena.grid-mode .value,
@@ -424,108 +356,6 @@ button#start-btn:hover {
     border-color: rgba(168, 85, 247, 0.4);
 }
 
-/* Character Glows */
-#p3-img {
-    box-shadow: 0 0 20px var(--p3-glow), 0 10px 30px rgba(0, 0, 0, 0.6);
-    border-radius: 12px;
-    border: 2px solid rgba(74, 222, 128, 0.08);
-}
-
-#p4-img {
-    box-shadow: 0 0 20px var(--p4-glow), 0 10px 30px rgba(0, 0, 0, 0.6);
-    border-radius: 12px;
-    border: 2px solid rgba(168, 85, 247, 0.08);
-}
-
-/* --- VISUAL STAGE EFFECTS --- */
-/* Stage 2: Burning */
-.stage-2 {
-    box-shadow: inset 0 0 50px rgba(0, 0, 0, 0.5);
-}
-
-/* Stage 3: MAX POWER */
-.stage-3 {
-    animation: shake 0.5s infinite;
-}
-
-/* 跳躍動畫：模擬蹲下蓄力後跳起 */
-@keyframes jump-anim {
-    0% {
-        transform: translate(-50%, -50%) scale(1, 1);
-    }
-
-    20% {
-        transform: translate(-50%, -40%) scale(1.1, 0.9);
-    }
-
-    /* Squish down */
-    50% {
-        transform: translate(-50%, -70%) scale(0.95, 1.05);
-    }
-
-    /* Jump Up! */
-    80% {
-        transform: translate(-50%, -50%) scale(1.05, 0.95);
-    }
-
-    /* Land squish */
-    100% {
-        transform: translate(-50%, -50%) scale(1, 1);
-    }
-
-    /* Back to normal */
-}
-
-.jumping-effect {
-    animation: jump-anim 0.25s ease-in-out;
-}
-
-@keyframes shake {
-    0% {
-        transform: translate(1px, 1px) rotate(0deg);
-    }
-
-    10% {
-        transform: translate(-1px, -2px) rotate(-0.5deg);
-    }
-
-    20% {
-        transform: translate(-3px, 0px) rotate(0.5deg);
-    }
-
-    30% {
-        transform: translate(3px, 2px) rotate(0deg);
-    }
-
-    40% {
-        transform: translate(1px, -1px) rotate(0.5deg);
-    }
-
-    50% {
-        transform: translate(-1px, 2px) rotate(-0.5deg);
-    }
-
-    60% {
-        transform: translate(-3px, 1px) rotate(0deg);
-    }
-
-    70% {
-        transform: translate(3px, 1px) rotate(-0.5deg);
-    }
-
-    80% {
-        transform: translate(-1px, -1px) rotate(0.5deg);
-    }
-
-    90% {
-        transform: translate(1px, 2px) rotate(0deg);
-    }
-
-    100% {
-        transform: translate(1px, -2px) rotate(-0.5deg);
-    }
-}
-
 /* --- MODAL --- */
 #game-over-modal {
     position: fixed;
@@ -608,6 +438,23 @@ button#start-btn:hover {
     gap: 12px;
 }
 
+.end-action-btn {
+    border: none;
+    cursor: pointer;
+    font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
+}
+
+.end-action-btn.primary {
+    padding: 14px 32px;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.end-action-btn.secondary {
+    padding: 12px 24px;
+    font-size: 1rem;
+}
+
 #game-over-modal.compact-end-controls button {
     margin: 0 !important;
     border-radius: 999px !important;
@@ -630,6 +477,7 @@ button#start-btn:hover {
     width: min(880px, calc(100vw - 32px)) !important;
     max-height: calc(100dvh - 32px);
     padding: 32px 36px 30px;
+    text-align: left;
     overflow-y: auto;
     overflow-x: hidden;
 }
@@ -744,76 +592,6 @@ button#start-btn:hover {
     margin-top: 4px;
 }
 
-.boss-toggle-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    padding: 16px 18px;
-    border: 1px solid rgba(250, 204, 21, 0.22);
-    border-radius: 12px;
-    background: rgba(250, 204, 21, 0.05);
-}
-
-.boss-toggle-title {
-    display: block;
-    color: #facc15;
-    font-size: 1rem;
-    font-weight: 900;
-    margin-bottom: 4px;
-}
-
-.boss-toggle-hint {
-    color: #aaa;
-    font-size: 0.82rem;
-    line-height: 1.4;
-}
-
-.switch {
-    position: relative;
-    display: inline-block;
-    width: 58px;
-    height: 32px;
-    flex: 0 0 auto;
-}
-
-.switch input {
-    opacity: 0;
-    width: 0;
-    height: 0;
-}
-
-.slider-switch {
-    position: absolute;
-    cursor: pointer;
-    inset: 0;
-    background: #334155;
-    transition: 0.2s;
-    border-radius: 999px;
-    box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.45);
-}
-
-.slider-switch::before {
-    position: absolute;
-    content: '';
-    height: 24px;
-    width: 24px;
-    left: 4px;
-    bottom: 4px;
-    background: #fff;
-    transition: 0.2s;
-    border-radius: 50%;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-}
-
-.switch input:checked+.slider-switch {
-    background: linear-gradient(45deg, #f97316, #facc15);
-}
-
-.switch input:checked+.slider-switch::before {
-    transform: translateX(26px);
-}
-
 .settings-rules {
     padding: 20px 24px 18px;
     border-radius: 12px;
@@ -903,21 +681,6 @@ button#start-btn:hover {
     line-height: 1.32;
 }
 
-.settings-controls .boss-toggle-row {
-    gap: 12px;
-    padding: 11px 12px;
-}
-
-.settings-controls .boss-toggle-title {
-    font-size: 0.92rem;
-    margin-bottom: 2px;
-}
-
-.settings-controls .boss-toggle-hint {
-    font-size: 0.74rem;
-    line-height: 1.28;
-}
-
 @media (max-height: 920px) {
     #settings-modal .settings-box {
         padding: 22px 22px 18px;
@@ -959,111 +722,10 @@ button#start-btn:hover {
     }
 }
 
-/* Jump Feedback Pulse */
-.jump-pulse {
-    position: absolute;
-    border-radius: 50%;
-    transform: scale(0);
-    opacity: 1;
-    animation: pulse-anim 0.5s ease-out forwards;
-    pointer-events: none;
-    z-index: 5;
-}
-
-@keyframes pulse-anim {
-    to {
-        transform: scale(4);
-        opacity: 0;
-    }
-}
-
-/* --- BLE SETUP PANEL --- */
-.ble-panel {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    padding: 10px 16px;
-    background: rgba(255, 255, 255, 0.03);
-    border-bottom: 1px solid #222;
-}
-
-.ble-card {
-    flex: 1 1 260px;
-    background: rgba(0, 0, 0, 0.4);
-    border: 1px solid #333;
-    border-radius: 10px;
-    padding: 12px;
-    box-shadow: 0 0 20px rgba(0, 0, 0, 0.35);
-}
-
-.ble-card h3 {
-    margin: 0 0 8px 0;
-    font-size: 1rem;
-    letter-spacing: 1px;
-}
-
-/* Specific Settings Cards */
-#p1-settings-card {
-    border: 1px solid var(--p1-color);
-    box-shadow: 0 0 15px rgba(0, 240, 255, 0.1);
-}
-
-#p2-settings-card {
-    border: 1px solid var(--p2-color);
-    box-shadow: 0 0 15px rgba(255, 60, 0, 0.1);
-}
-
-#p3-settings-card {
-    border: 1px solid var(--p3-color);
-    box-shadow: 0 0 15px rgba(74, 222, 128, 0.1);
-}
-
-#p4-settings-card {
-    border: 1px solid var(--p4-color);
-    box-shadow: 0 0 15px rgba(168, 85, 247, 0.1);
-}
-
-/* Header Coloring within cards */
-#p1-settings-card h3 {
-    color: var(--p1-color);
-    border-bottom: 1px solid rgba(0, 240, 255, 0.3);
-    padding-bottom: 6px;
-}
-
-#p2-settings-card h3 {
-    color: var(--p2-color);
-    border-bottom: 1px solid rgba(255, 60, 0, 0.3);
-    padding-bottom: 6px;
-}
-
-#p3-settings-card h3 {
-    color: var(--p3-color);
-    border-bottom: 1px solid rgba(74, 222, 128, 0.3);
-    padding-bottom: 6px;
-}
-
-#p4-settings-card h3 {
-    color: var(--p4-color);
-    border-bottom: 1px solid rgba(168, 85, 247, 0.3);
-    padding-bottom: 6px;
-}
-
+/* --- BLE CONTROLS --- */
 .ble-status {
     font-size: 0.9rem;
     margin-bottom: 8px;
-}
-
-.ble-log {
-    margin-top: 6px;
-    padding: 8px;
-    background: #0b0b0b;
-    border: 1px solid #222;
-    border-radius: 6px;
-    font-size: 0.78rem;
-    min-height: 60px;
-    max-height: 90px;
-    overflow-y: auto;
-    color: #9ef7ff;
 }
 
 .ble-btn {
@@ -1110,20 +772,6 @@ button#start-btn:hover {
     font-size: 0.75rem;
     color: #aaa;
     margin-top: 6px;
-}
-
-.ble-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    justify-content: space-between;
-    min-width: 240px;
-}
-
-.ble-tip {
-    font-size: 0.85rem;
-    color: #ccc;
-    line-height: 1.4;
 }
 
 /* --- READY OVERLAY --- */
@@ -1174,71 +822,24 @@ button#start-btn:hover {
     min-height: 96px;
 }
 
-#overlay-start-btn {
-    background: #00f0ff;
+.overlay-big-start-btn {
+    display: none;
+    margin: 20px auto;
+    padding: 15px 40px;
+    font-size: 1.5rem;
+    background: #facc15;
     color: #000;
     border: none;
-    padding: 10px 30px;
-    font-size: 1.2rem;
-    font-weight: 900;
-    font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
-    text-transform: uppercase;
-    cursor: pointer;
-    margin-top: 10px;
-    margin-bottom: 10px;
-    box-shadow: 0 0 20px rgba(0, 240, 255, 0.5);
-    transition: all 0.2s;
-    display: none;
     border-radius: 8px;
-}
-
-#overlay-start-btn:hover {
-    transform: scale(1.05);
-    box-shadow: 0 0 30px rgba(0, 240, 255, 0.8);
-    background: #fff;
+    cursor: pointer;
+    font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
+    box-shadow: 0 0 15px #facc15;
+    font-weight: bold;
+    animation: pulse 1.5s infinite;
 }
 
 .hidden {
     display: none !important;
-}
-
-/* --- ADMIN TABS --- */
-.admin-shell {
-    background: rgba(0, 0, 0, 0.3);
-    border-bottom: 1px solid #111;
-    padding: 12px 16px 0 16px;
-}
-
-.tab-row {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 10px;
-}
-
-.tab-btn {
-    border: 1px solid #333;
-    background: #0b0b0b;
-    color: #ccc;
-    padding: 8px 14px;
-    border-radius: 8px 8px 0 0;
-    cursor: pointer;
-    font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
-    font-weight: 700;
-    letter-spacing: 0.5px;
-}
-
-.tab-btn.tab-active {
-    background: #facc15;
-    color: #0b0b0b;
-    border-color: #facc15;
-}
-
-.tab-pane {
-    border: 1px solid #222;
-    border-top: none;
-    padding: 8px 0 12px 0;
-    border-radius: 0 0 10px 10px;
-    background: rgba(0, 0, 0, 0.25);
 }
 
 @keyframes pulse {
@@ -1289,43 +890,9 @@ body {
 
 /* Ensure connect widget avoids system bottom inset and sits above other elements */
 .connect-widget {
-    /* if inline styles exist, this can still be overridden by !important here */
     bottom: calc(15px + var(--safe-bottom)) !important;
     right: 15px !important;
     z-index: 300 !important;
-}
-
-/* Debug helper (remove if not needed) */
-.connect-widget.debug-outline {
-    outline: 2px solid rgba(255, 0, 0, 0.6);
-}
-
-/* When moved to body for mobile, use fixed placement to avoid being hidden under browser chrome */
-.connect-widget.moved-to-body {
-    position: fixed !important;
-    bottom: calc(10px + var(--safe-bottom)) !important;
-    z-index: 450 !important;
-    margin: 0 !important;
-}
-
-/* Positioning per player to avoid overlap */
-.connect-widget.moved-to-body[data-player="p1"] {
-    left: 12px !important;
-}
-
-.connect-widget.moved-to-body[data-player="p2"] {
-    right: 12px !important;
-}
-
-.connect-widget.moved-to-body[data-player="p3"] {
-    left: 12px !important;
-    bottom: calc(70px + var(--safe-bottom)) !important;
-    /* lift slightly to avoid overlap with p1/p2 */
-}
-
-.connect-widget.moved-to-body[data-player="p4"] {
-    right: 12px !important;
-    bottom: calc(70px + var(--safe-bottom)) !important;
 }
 
 /* When connect-widget is placed inside the HUD, render it inline under the COUNT widget */

@@ -49,6 +49,7 @@ let isGridMode = false;
 let currentRoom = null;
 let latestRemoteScores = new Map();
 let activeArenaSlots = [];
+let lastLeaderboardSignature = '';
 
 // --- PERFORMANCE MODE ---
 const PERFORMANCE_MODES = Object.freeze({
@@ -176,7 +177,12 @@ const roomBadgeText = document.getElementById('room-badge-text');
 const roomStatusBanner = document.getElementById('room-status-banner');
 const roomBannerText = document.getElementById('room-banner-text');
 const liveLeaderboard = document.getElementById('live-leaderboard');
+const leaderboardTitle = document.getElementById('leaderboard-title');
 const leaderboardList = document.getElementById('leaderboard-list');
+const readyTitleEl = document.getElementById('ready-title');
+const overlayCancelBtn = document.getElementById('overlay-cancel-btn');
+const autoRestartHint = document.getElementById('auto-restart-hint');
+const durationLockHint = document.getElementById('duration-lock-hint');
 
 // Lobby Modal DOM
 const lobbyModal = document.getElementById('lobby-modal');
@@ -208,22 +214,31 @@ const timeDisplayTab = document.getElementById('time-display-tab');
 const i18n = createI18n();
 const t = (key, params = {}) => i18n.t(key, params);
 
-const getUI = (idx) => ({
-    panel: document.getElementById(`p${idx}-panel`),
-    roleTag: document.getElementById(`p${idx}-role-tag`),
-    topName: document.getElementById(`p${idx}-top-name`),
-    core: document.getElementById(`p${idx}-core`),
-    avatar: document.getElementById(`p${idx}-avatar`),
-    coreLabel: document.getElementById(`p${idx}-core-label`),
-    label: document.getElementById(`p${idx}-label`),
-    connStatus: document.getElementById(`p${idx}-conn-status`),
-    connectBtn: document.getElementById(`p${idx}-connect-btn`),
-    connectWidget: document.getElementById(`p${idx}-connect-widget`),
-    hudSpeed: document.getElementById(`p${idx}-speed`),
-    hudCount: document.getElementById(`p${idx}-count`),
-    hudBar: document.getElementById(`p${idx}-bar`),
-    readyBox: document.getElementById(`p${idx}-ready-box`),
-});
+const uiByPlayer = Object.freeze(
+    PLAYER_INDICES.reduce((acc, idx) => {
+        acc[idx] = {
+            panel: document.getElementById(`p${idx}-panel`),
+            trophy: document.getElementById(`p${idx}-trophy`),
+            roleTag: document.getElementById(`p${idx}-role-tag`),
+            topName: document.getElementById(`p${idx}-top-name`),
+            core: document.getElementById(`p${idx}-core`),
+            avatar: document.getElementById(`p${idx}-avatar`),
+            coreLabel: document.getElementById(`p${idx}-core-label`),
+            label: document.getElementById(`p${idx}-label`),
+            connStatus: document.getElementById(`p${idx}-conn-status`),
+            connectBtn: document.getElementById(`p${idx}-connect-btn`),
+            connectWidget: document.getElementById(`p${idx}-connect-widget`),
+            hudSpeed: document.getElementById(`p${idx}-speed`),
+            hudCount: document.getElementById(`p${idx}-count`),
+            hudBar: document.getElementById(`p${idx}-bar`),
+            readyBox: document.getElementById(`p${idx}-ready-box`),
+            nameInput: document.getElementById(`p${idx}-name-input`),
+        };
+        return acc;
+    }, {}),
+);
+
+const getUI = (idx) => uiByPlayer[idx];
 
 // --- PERFORMANCE MODE APPLICATION ---
 function applyPerformanceMode(mode, { persist = true, resizeCanvases = true } = {}) {
@@ -302,6 +317,17 @@ function playBuzzer(type) {
     } catch (_) { /* ignore */ }
 }
 
+function detachBleListeners(p) {
+    if (p.txChar && p.onDataInput) {
+        try { p.txChar.removeEventListener('characteristicvaluechanged', p.onDataInput); } catch (_) { /* ignore */ }
+    }
+    if (p.device && p.onGattDisconnected && typeof p.device.removeEventListener === 'function') {
+        try { p.device.removeEventListener('gattserverdisconnected', p.onGattDisconnected); } catch (_) { /* ignore */ }
+    }
+    p.onDataInput = null;
+    p.onGattDisconnected = null;
+}
+
 // --- BLE CONNECTION ---
 async function connectDevice(idx) {
     const p = players[idx];
@@ -312,6 +338,7 @@ async function connectDevice(idx) {
 
     if (p.connected && p.device?.gatt?.connected) {
         if (!confirm(t('reconnectConfirm', { index: idx }))) return;
+        detachBleListeners(p);
         try { await p.device.gatt.disconnect(); } catch (_) { /* ignore */ }
     }
 
@@ -324,17 +351,21 @@ async function connectDevice(idx) {
             }
         }
 
+        detachBleListeners(p);
+
         const server = await device.gatt.connect();
         const service = await server.getPrimaryService(BLE_SERVICE_UUID);
         const txChar = await service.getCharacteristic(BLE_TX_UUID);
         await txChar.startNotifications();
-        txChar.addEventListener('characteristicvaluechanged', (e) => handleDataInput(idx, e.target.value));
+
+        p.onDataInput = (e) => handleDataInput(idx, e.target.value);
+        txChar.addEventListener('characteristicvaluechanged', p.onDataInput);
         p.txChar = txChar;
 
         const rxChar = await service.getCharacteristic(BLE_RX_UUID);
         p.rxChar = rxChar;
 
-        device.addEventListener('gattserverdisconnected', () => {
+        p.onGattDisconnected = () => {
             p.connected = false;
             p.txChar = null;
             p.rxChar = null;
@@ -346,7 +377,8 @@ async function connectDevice(idx) {
                 });
             }
             refreshConnectionDisplays();
-        });
+        };
+        device.addEventListener('gattserverdisconnected', p.onGattDisconnected);
 
         p.device = device;
         p.connected = true;
@@ -387,16 +419,14 @@ function processLine(idx, line) {
         const pObj = players[idx].obj;
         const update = getDeviceTotalUpdate(pObj.count, deviceTotal);
         if (update.type === 'increment' && gamePhase === GAME_PHASES.PLAYING) {
-            for (let i = 0; i < update.diff; i++) {
-                triggerLocalPlayerJump(idx);
-            }
+            triggerLocalPlayerJump(idx, update.diff);
         } else if (update.type === 'reset') {
             pObj.count = update.nextCount;
             const ui = getUI(idx);
-            if (ui.hudCount) ui.hudCount.textContent = pObj.count;
+            if (ui.hudCount) ui.hudCount.textContent = String(pObj.count);
         }
     } else if (line === 'JUMP') {
-        if (gamePhase === GAME_PHASES.PLAYING) triggerLocalPlayerJump(idx);
+        if (gamePhase === GAME_PHASES.PLAYING) triggerLocalPlayerJump(idx, 1);
     } else if (line === 'READY') {
         const p = players[idx];
         const ui = getUI(idx);
@@ -460,18 +490,40 @@ class Player {
             const nextHeight = Math.max(1, Math.floor(parent.clientHeight * this.renderScale));
             if (this.canvas.width !== nextWidth) this.canvas.width = nextWidth;
             if (this.canvas.height !== nextHeight) this.canvas.height = nextHeight;
+            if (!animationFrame) {
+                this.drawStaticIdleFrame();
+            }
         }
     }
 
-    jump() {
-        this.count++;
+    resetHudCache() {
+        this.lastHudRenderTs = 0;
+        this.lastHudSpeedText = '';
+        this.lastHudBarPct = -1;
+        this.ropeAngle = Math.PI / 2;
+    }
+
+    drawStaticIdleFrame() {
+        if (!this.ctx || !this.canvas) return;
+        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        this.drawRope();
+    }
+
+    jump(delta = 1) {
+        const safeDelta = Math.max(1, Math.floor(Number(delta) || 1));
+        this.count += safeDelta;
+        const now = performance.now();
+        const historyPushCount = Math.min(safeDelta, 12);
+        for (let i = 0; i < historyPushCount; i++) {
+            this.jumpHistory.push(now);
+        }
         this.animateJumpVisual();
-        this.jumpHistory.push(performance.now());
-        if (this.ui.hudCount) this.ui.hudCount.textContent = this.count;
+        if (this.ui.hudCount) this.ui.hudCount.textContent = String(this.count);
     }
 
     animateJumpVisual() {
         this.spawnParticles();
+        ensureRenderLoopRunning();
         if (this.core && typeof this.core.animate === 'function') {
             if (this.jumpAnimation) this.jumpAnimation.cancel();
             this.jumpAnimation = this.core.animate([
@@ -517,8 +569,12 @@ class Player {
         if (externalSpeed !== null) {
             this.speed = externalSpeed;
         } else {
-            while (this.jumpHistory.length > 0 && now - this.jumpHistory[0] > 5000) {
-                this.jumpHistory.shift();
+            let expiredCount = 0;
+            while (expiredCount < this.jumpHistory.length && now - this.jumpHistory[expiredCount] > 5000) {
+                expiredCount++;
+            }
+            if (expiredCount > 0) {
+                this.jumpHistory.splice(0, expiredCount);
             }
             const windowSz = 2000;
             let recent = 0;
@@ -556,14 +612,14 @@ class Player {
         if (this.ctx && this.canvas) {
             this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
             this.drawRope();
-            for (let i = this.particles.length - 1; i >= 0; i--) {
+            let writeIdx = 0;
+            for (let i = 0; i < this.particles.length; i++) {
                 const p = this.particles[i];
                 p.x += p.vx;
                 p.y += p.vy;
                 p.alpha -= perfProfile.particleFade;
-                if (p.alpha <= 0) {
-                    this.particles.splice(i, 1);
-                } else {
+                if (p.alpha > 0) {
+                    this.particles[writeIdx++] = p;
                     this.ctx.globalAlpha = p.alpha;
                     this.ctx.fillStyle = p.color;
                     this.ctx.beginPath();
@@ -571,6 +627,7 @@ class Player {
                     this.ctx.fill();
                 }
             }
+            this.particles.length = writeIdx;
             this.ctx.globalAlpha = 1;
         }
     }
@@ -614,39 +671,52 @@ PLAYER_INDICES.forEach((idx) => {
 });
 
 // --- LOCAL JUMP + ONLINE TICK EMISSION ---
-function triggerLocalPlayerJump(idx) {
+function triggerLocalPlayerJump(idx, jumpDelta = 1) {
     const p = players[idx];
     if (!p?.obj || gamePhase !== GAME_PHASES.PLAYING) return;
-    p.obj.jump();
+    p.obj.jump(jumpDelta);
 
     if (playMode === PLAY_MODES.ONLINE && network.isConnected && p.sdkPlayerId) {
         const rpm = Math.min(600, Math.round(p.obj.speed * 60));
         network.emitJumpTick(p.sdkPlayerId, {
             totalJumps: p.obj.count,
-            deltaJumps: 1,
             rpm,
             energy: p.obj.count * 2,
         });
     }
 }
 
+function getLocalSdkPlayerIdSet() {
+    const set = new Set();
+    for (const idx of PLAYER_INDICES) {
+        if (players[idx].sdkPlayerId) set.add(players[idx].sdkPlayerId);
+    }
+    return set;
+}
+
+function isSpectatingCurrentRoom() {
+    if (!currentRoom || !network.clientInstanceId) return false;
+    const myEntries = (currentRoom.players || []).filter(
+        (rp) => rp.clientInstanceId === network.clientInstanceId,
+    );
+    return myEntries.length > 0 && myEntries.every((rp) => rp.role === 'SPECTATOR');
+}
+
 // --- WINNER TROPHIES & HUD ---
 function clearWinnerTrophies() {
     PLAYER_INDICES.forEach((idx) => {
-        const trophy = document.getElementById(`p${idx}-trophy`);
-        const panel = document.getElementById(`p${idx}-panel`);
-        if (trophy) trophy.classList.add('hidden');
-        if (panel) panel.classList.remove('first-place');
+        const ui = getUI(idx);
+        if (ui.trophy) ui.trophy.classList.add('hidden');
+        if (ui.panel) ui.panel.classList.remove('first-place');
     });
 }
 
 function markFirstPlace(winnerIndices) {
     clearWinnerTrophies();
     winnerIndices.forEach((idx) => {
-        const trophy = document.getElementById(`p${idx}-trophy`);
-        const panel = document.getElementById(`p${idx}-panel`);
-        if (trophy) trophy.classList.remove('hidden');
-        if (panel) panel.classList.add('first-place');
+        const ui = getUI(idx);
+        if (ui?.trophy) ui.trophy.classList.remove('hidden');
+        if (ui?.panel) ui.panel.classList.add('first-place');
     });
 }
 
@@ -655,11 +725,14 @@ function resetScoreDisplays() {
         const ui = getUI(idx);
         const pObj = players[idx].obj;
         resetRoundState(pObj);
+        pObj.resetHudCache();
+        pObj.drawStaticIdleFrame();
         if (ui.hudCount) ui.hudCount.textContent = '0';
         if (ui.hudSpeed) ui.hudSpeed.textContent = '0.0';
         if (ui.hudBar) ui.hudBar.style.width = '0%';
     });
     latestRemoteScores.clear();
+    lastLeaderboardSignature = '';
 }
 
 function refreshConnectionDisplays() {
@@ -699,12 +772,16 @@ function setSlotAvatar(ui, seed, fallbackText) {
 
 function renderPreMatchLeaderboard(roomPlayers) {
     if (!leaderboardList || !liveLeaderboard) return;
-    const titleEl = document.getElementById('leaderboard-title');
-    if (titleEl) titleEl.textContent = `👥 房內玩家 (${roomPlayers.length}/12)`;
+    const signature = `pre:${roomPlayers.map((p) => `${p.playerId}:${p.displayName}:${p.ready ? 1 : 0}`).join('|')}`;
+    if (signature === lastLeaderboardSignature) return;
+    lastLeaderboardSignature = signature;
 
-    leaderboardList.innerHTML = '';
+    if (leaderboardTitle) leaderboardTitle.textContent = `👥 房內玩家 (${roomPlayers.length}/12)`;
+
+    const localIds = getLocalSdkPlayerIdSet();
+    const frag = document.createDocumentFragment();
     roomPlayers.forEach((entry, index) => {
-        const isLocal = PLAYER_INDICES.some((idx) => players[idx].sdkPlayerId === entry.playerId);
+        const isLocal = localIds.has(entry.playerId);
         const row = document.createElement('div');
         row.className = `leaderboard-item${isLocal ? ' is-local' : ''}`;
 
@@ -722,8 +799,9 @@ function renderPreMatchLeaderboard(roomPlayers) {
         statusEl.textContent = entry.ready ? '✅ 已準備' : '⏳ 等待中';
 
         row.append(rankEl, nameEl, statusEl);
-        leaderboardList.appendChild(row);
+        frag.appendChild(row);
     });
+    leaderboardList.replaceChildren(frag);
 }
 
 // --- ARENA LAYOUT & ONLINE SLOTS ---
@@ -732,8 +810,9 @@ function updateLayoutForPhase() {
     let visibleCount = activeLocalIndices.length;
 
     if (playMode === PLAY_MODES.ONLINE && currentRoom) {
+        const isSpectator = isSpectatingCurrentRoom();
         const localSlots = activeLocalIndices.map((idx) => players[idx]);
-        const { slots, overflowRemote } = assignArenaSlots(localSlots, currentRoom.players || []);
+        const { slots, overflowRemote } = assignArenaSlots(localSlots, currentRoom.players || [], { isSpectator });
         activeArenaSlots = slots;
         visibleCount = Math.max(1, slots.length);
 
@@ -853,6 +932,10 @@ function refreshStartButtonState() {
                 startBtn.textContent = '🚀 開始比賽';
                 startBtn.style.animation = 'pulse 1.5s infinite';
             }
+        } else if (isSpectatingCurrentRoom()) {
+            startBtn.disabled = false;
+            startBtn.textContent = '👁️ 觀賽模式中';
+            startBtn.style.animation = 'none';
         } else {
             startBtn.disabled = false;
             startBtn.textContent = '⏳ 等待房主開賽';
@@ -885,13 +968,15 @@ function refreshStartButtonState() {
     }
 }
 
-// --- GAME LOOP ---
+// --- ON-DEMAND GAME LOOP (0% CPU WHEN IDLE) ---
 const gameLoop = () => {
-    if (gamePhase === GAME_PHASES.PLAYING) {
-        const now = performance.now();
-        activeArenaSlots.forEach((slot) => {
-            const pObj = players[slot.slotIdx]?.obj;
-            if (!pObj) return;
+    const now = performance.now();
+    let hasActiveParticles = false;
+
+    activeArenaSlots.forEach((slot) => {
+        const pObj = players[slot.slotIdx]?.obj;
+        if (!pObj) return;
+        if (gamePhase === GAME_PHASES.PLAYING || pObj.particles.length > 0) {
             if (slot.kind === 'remote') {
                 const entry = latestRemoteScores.get(slot.player.playerId);
                 const extSpeed = entry ? (Number(entry.rpm || 0) / 60) : 0;
@@ -899,11 +984,22 @@ const gameLoop = () => {
             } else {
                 pObj.update(now);
             }
-        });
+            if (pObj.particles.length > 0) hasActiveParticles = true;
+        }
+    });
+
+    if (gamePhase === GAME_PHASES.PLAYING || hasActiveParticles) {
+        animationFrame = requestAnimationFrame(gameLoop);
+    } else {
+        animationFrame = null;
     }
-    animationFrame = requestAnimationFrame(gameLoop);
 };
-gameLoop();
+
+function ensureRenderLoopRunning() {
+    if (animationFrame === null) {
+        animationFrame = requestAnimationFrame(gameLoop);
+    }
+}
 
 // --- LOCAL & ONLINE MATCH FLOW ---
 function startLocalGame() {
@@ -917,6 +1013,7 @@ function startLocalGame() {
     if (timerEl) timerEl.textContent = formatTimer(timeLeft);
     refreshStartButtonState();
     updateLayoutForPhase();
+    ensureRenderLoopRunning();
 
     if (bgMusic && !bgmMuted) {
         bgMusic.currentTime = 0;
@@ -981,7 +1078,6 @@ function showGameOverResult(scoreEntries, { useDisplayName = false } = {}) {
         winnerText.style.color = players[w.idx]?.color || '#facc15';
     }
 
-    const autoRestartHint = document.getElementById('auto-restart-hint');
     if (playMode === PLAY_MODES.ONLINE && currentRoom) {
         if (network.isHost()) {
             restartBtn.style.display = 'inline-block';
@@ -989,7 +1085,11 @@ function showGameOverResult(scoreEntries, { useDisplayName = false } = {}) {
             if (autoRestartHint) autoRestartHint.textContent = '要再用同一個房間比下一場嗎？';
         } else {
             restartBtn.style.display = 'none';
-            if (autoRestartHint) autoRestartHint.textContent = '⏳ 等待房主決定是否再比一次...';
+            if (autoRestartHint) {
+                autoRestartHint.textContent = isSpectatingCurrentRoom()
+                    ? '👁️ 觀賽結束 · 等待房主決定是否繼續下一場...'
+                    : '⏳ 等待房主決定是否再比一次...';
+            }
         }
         if (rePairBtn) rePairBtn.textContent = '🚪 離開房間';
     } else {
@@ -1011,10 +1111,10 @@ function triggerWaitStartOverlay() {
 
     readyOverlay.style.display = 'flex';
     readyCountdownEl.textContent = '';
-    document.getElementById('ready-title').textContent = t('readyAllConnectedTitle');
+    if (readyTitleEl) readyTitleEl.textContent = t('readyAllConnectedTitle');
 
     PLAYER_INDICES.forEach((idx) => {
-        const card = document.getElementById(`p${idx}-ready-box`);
+        const card = getUI(idx).readyBox;
         if (card) {
             card.classList.toggle('hidden', !activeIndices.includes(idx));
             const deviceName = getBleDeviceName(idx);
@@ -1022,8 +1122,8 @@ function triggerWaitStartOverlay() {
         }
     });
 
-    const overlayStartBtn = document.getElementById('overlay-big-start-btn');
-    if (overlayStartBtn) overlayStartBtn.style.display = 'block';
+    if (overlayBigStartBtn) overlayBigStartBtn.style.display = 'block';
+    if (overlayCancelBtn) overlayCancelBtn.classList.remove('hidden');
 }
 
 startBtn.addEventListener('click', async () => {
@@ -1050,6 +1150,7 @@ const overlayBigStartBtn = document.getElementById('overlay-big-start-btn');
 if (overlayBigStartBtn) {
     overlayBigStartBtn.addEventListener('click', () => {
         overlayBigStartBtn.style.display = 'none';
+        if (overlayCancelBtn) overlayCancelBtn.classList.add('hidden');
         gamePhase = GAME_PHASES.COUNTDOWN;
 
         const activeIndices = getConnectedAndLoggedInIndices();
@@ -1075,6 +1176,15 @@ if (overlayBigStartBtn) {
         }, 1000);
     });
 }
+
+overlayCancelBtn?.addEventListener('click', () => {
+    if (gamePhase !== GAME_PHASES.WAIT_START) return;
+    if (countdownInterval) clearInterval(countdownInterval);
+    readyOverlay.style.display = 'none';
+    overlayCancelBtn.classList.add('hidden');
+    gamePhase = GAME_PHASES.SETUP;
+    refreshStartButtonState();
+});
 
 restartBtn.addEventListener('click', async () => {
     if (playMode === PLAY_MODES.ONLINE && currentRoom) {
@@ -1143,10 +1253,22 @@ function syncLobbyCountButtons() {
         btn.classList.toggle('active', Number(btn.dataset.lobbyCount) === targetPlayerCount);
     });
     PLAYER_INDICES.forEach((idx) => {
-        const inp = document.getElementById(`p${idx}-name-input`);
+        const inp = getUI(idx).nameInput;
         if (inp) inp.classList.toggle('hidden', idx > targetPlayerCount);
     });
 }
+
+PLAYER_INDICES.forEach((idx) => {
+    const inp = getUI(idx).nameInput;
+    inp?.addEventListener('input', () => {
+        const nextName = inp.value.trim() || `P${idx}`;
+        players[idx].displayName = nextName;
+        savePlayerNamesToStorage();
+        if (!currentRoom) {
+            updateLayoutForPhase();
+        }
+    });
+});
 
 document.querySelectorAll('.lobby-count-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1206,6 +1328,9 @@ function updateRoomBadgeUI() {
                         : `目前 ${playersInRoom.length} 人 · 等待準備 (${readyCount}/${playersInRoom.length})`;
                 }
                 roomBannerText.textContent = `👑 您是房間主人 · 房號 ${currentRoom.roomCode} · ⏱️ 本局 ${durSec} 秒 · ${progress}`;
+            } else if (isSpectatingCurrentRoom()) {
+                const hostName = getRoomHostName(currentRoom);
+                roomBannerText.textContent = `👁️ 觀賽模式 · 房號 ${currentRoom.roomCode} · 👑 房主: ${hostName} · ⏱️ 本局 ${durSec} 秒 · 參賽人數 ${playersInRoom.length} 人`;
             } else {
                 const hostName = getRoomHostName(currentRoom);
                 if (gamePhase === GAME_PHASES.ENDED) {
@@ -1249,7 +1374,7 @@ function openLobbyModal() {
     syncLobbyCountButtons();
     syncLobbyDurationButtons();
     PLAYER_INDICES.forEach((idx) => {
-        const inp = document.getElementById(`p${idx}-name-input`);
+        const inp = getUI(idx).nameInput;
         if (inp) inp.value = players[idx].displayName || `P${idx}`;
     });
     lobbyModal.classList.remove('hidden');
@@ -1284,16 +1409,18 @@ async function connectToGameServer() {
     }
 }
 
-async function syncLocalPlayersToSdk() {
+async function syncLocalPlayersToSdk({ spectatorOnly = false } = {}) {
     if (!network.isConnected) return;
-    const activeIndices = getActivePlayerIndices(targetPlayerCount);
+    const activeIndices = spectatorOnly ? [1] : getActivePlayerIndices(targetPlayerCount);
     const existing = network.getLocalPlayers();
+    const existingById = new Map(existing.map((ep) => [ep.playerId, ep]));
 
     // Remove excess players if playerCount shrunk and clear stale sdkPlayerId
     for (const ep of existing) {
         const stillNeeded = activeIndices.some((idx) => players[idx].sdkPlayerId === ep.playerId);
         if (!stillNeeded) {
             await network.removeLocalPlayer(ep.playerId).catch(() => {});
+            existingById.delete(ep.playerId);
             PLAYER_INDICES.forEach((idx) => {
                 if (players[idx].sdkPlayerId === ep.playerId) {
                     players[idx].sdkPlayerId = null;
@@ -1304,9 +1431,15 @@ async function syncLocalPlayersToSdk() {
 
     for (const idx of activeIndices) {
         const p = players[idx];
-        const nameInput = document.getElementById(`p${idx}-name-input`);
+        const nameInput = getUI(idx).nameInput;
         const displayName = (nameInput?.value || p.displayName || `P${idx}`).trim();
         p.displayName = displayName;
+
+        const existingPlayer = p.sdkPlayerId ? existingById.get(p.sdkPlayerId) : null;
+        if (existingPlayer && !currentRoom && existingPlayer.displayName !== displayName) {
+            await network.removeLocalPlayer(p.sdkPlayerId).catch(() => {});
+            p.sdkPlayerId = null;
+        }
 
         if (!p.sdkPlayerId) {
             const registered = await network.registerLocalPlayer({
@@ -1445,9 +1578,7 @@ async function handleJoinRoom(codeOrId) {
     try {
         if (!network.isConnected) await connectToGameServer();
         const asSpectator = Boolean(lobbySpectatorToggle?.checked);
-        if (!asSpectator) {
-            await syncLocalPlayersToSdk();
-        }
+        await syncLocalPlayersToSdk({ spectatorOnly: asSpectator });
         const res = await network.joinRoom(code, { asSpectator });
         currentRoom = res.room;
         if (!asSpectator) {
@@ -1517,11 +1648,41 @@ network.on('disconnected', () => {
     setNetworkStatusUI('offline', '已斷線');
 });
 
-network.on('reconnected', () => {
+function startOnlineMatchTimer(endsAt) {
+    if (timerInterval) clearInterval(timerInterval);
+    const targetEndsAt = endsAt || (network.getServerNow() + configuredDuration * 1000);
+    const tickTimer = () => {
+        const rem = computeRemainingSeconds(targetEndsAt, network.getServerNow());
+        if (timerEl) timerEl.textContent = formatTimer(rem);
+    };
+    tickTimer();
+    timerInterval = setInterval(tickTimer, 250);
+}
+
+network.on('reconnected', ({ restoredSnapshot } = {}) => {
     setNetworkStatusUI('online', '已重連');
     currentRoom = network.getCurrentRoom();
+    if (restoredSnapshot?.status === 'PLAYING') {
+        gamePhase = GAME_PHASES.PLAYING;
+        readyOverlay.style.display = 'none';
+        if (Array.isArray(restoredSnapshot.scores)) {
+            for (const entry of restoredSnapshot.scores) {
+                for (const idx of PLAYER_INDICES) {
+                    if (players[idx].sdkPlayerId === entry.playerId && (entry.jumpCount ?? 0) > players[idx].obj.count) {
+                        players[idx].obj.count = entry.jumpCount;
+                        const ui = getUI(idx);
+                        if (ui.hudCount) ui.hudCount.textContent = String(entry.jumpCount);
+                    }
+                }
+            }
+            applyRemoteScoreBroadcast(restoredSnapshot.scores);
+        }
+        startOnlineMatchTimer(restoredSnapshot.endsAt);
+        ensureRenderLoopRunning();
+    }
     renderCurrentRoomUI();
     updateLayoutForPhase();
+    refreshStartButtonState();
 });
 
 network.on('rooms:updated', ({ rooms }) => {
@@ -1536,8 +1697,9 @@ network.on('room:updated', async (room) => {
         modal.style.display = 'none';
         clearWinnerTrophies();
         resetScoreDisplays();
+        const localIds = getLocalSdkPlayerIdSet();
         const myLocalUnready = (room.players || []).some(
-            (rp) => PLAYER_INDICES.some((idx) => players[idx].sdkPlayerId === rp.playerId) && rp.role !== 'SPECTATOR' && !rp.ready,
+            (rp) => localIds.has(rp.playerId) && rp.role !== 'SPECTATOR' && !rp.ready,
         );
         if (myLocalUnready) {
             network.setAllLocalPlayersReady(true).catch(() => {});
@@ -1566,11 +1728,12 @@ network.on('match:countdown', ({ startAtServerTime }) => {
     activeIndices.forEach((idx) => sendToDevice(idx, 'Reset\r\n'));
 
     readyOverlay.style.display = 'flex';
-    document.getElementById('ready-title').textContent = '☁️ 雲端同步倒數中';
+    if (readyTitleEl) readyTitleEl.textContent = '☁️ 雲端同步倒數中';
     if (overlayBigStartBtn) overlayBigStartBtn.style.display = 'none';
+    if (overlayCancelBtn) overlayCancelBtn.classList.add('hidden');
 
     PLAYER_INDICES.forEach((slotNum) => {
-        const card = document.getElementById(`p${slotNum}-ready-box`);
+        const card = getUI(slotNum).readyBox;
         const slot = activeArenaSlots.find((s) => s.slotIdx === slotNum);
         if (!card) return;
         if (!slot) {
@@ -1614,15 +1777,8 @@ network.on('match:start', (snapshot) => {
     updateRoomBadgeUI();
     updateLayoutForPhase();
     refreshStartButtonState();
-
-    if (timerInterval) clearInterval(timerInterval);
-    const endsAt = snapshot?.endsAt || (network.getServerNow() + configuredDuration * 1000);
-    const tickTimer = () => {
-        const rem = computeRemainingSeconds(endsAt, network.getServerNow());
-        if (timerEl) timerEl.textContent = formatTimer(rem);
-    };
-    tickTimer();
-    timerInterval = setInterval(tickTimer, 250);
+    ensureRenderLoopRunning();
+    startOnlineMatchTimer(snapshot?.endsAt);
 });
 
 function applyRemoteScoreBroadcast(scores) {
@@ -1647,12 +1803,16 @@ function applyRemoteScoreBroadcast(scores) {
     }
 
     if (leaderboardList && !liveLeaderboard?.classList.contains('hidden')) {
-        const titleEl = document.getElementById('leaderboard-title');
-        if (titleEl) titleEl.textContent = '🏆 即時雲端排行';
         const sorted = [...scores].sort((a, b) => (b.jumpCount ?? 0) - (a.jumpCount ?? 0));
-        leaderboardList.innerHTML = '';
+        const signature = `live:${sorted.map((s) => `${s.playerId}:${s.jumpCount ?? 0}`).join('|')}`;
+        if (signature === lastLeaderboardSignature) return;
+        lastLeaderboardSignature = signature;
+
+        if (leaderboardTitle) leaderboardTitle.textContent = '🏆 即時雲端排行';
+        const localIds = getLocalSdkPlayerIdSet();
+        const frag = document.createDocumentFragment();
         sorted.forEach((entry, index) => {
-            const isLocal = PLAYER_INDICES.some((idx) => players[idx].sdkPlayerId === entry.playerId);
+            const isLocal = localIds.has(entry.playerId);
             const row = document.createElement('div');
             row.className = `leaderboard-item${isLocal ? ' is-local' : ''}`;
 
@@ -1669,8 +1829,9 @@ function applyRemoteScoreBroadcast(scores) {
             scoreEl.textContent = String(entry.jumpCount ?? 0);
 
             row.append(rankEl, nameEl, scoreEl);
-            leaderboardList.appendChild(row);
+            frag.appendChild(row);
         });
+        leaderboardList.replaceChildren(frag);
     }
 }
 
@@ -1737,10 +1898,9 @@ function syncSettingsControls() {
         timeSliderTab.disabled = isGuestInRoom;
     }
     if (timeDisplayTab) timeDisplayTab.textContent = t('durationSeconds', { value: displayDur });
-    const lockHint = document.getElementById('duration-lock-hint');
-    if (lockHint) {
-        lockHint.classList.toggle('hidden', !isGuestInRoom);
-        if (isGuestInRoom) lockHint.textContent = `（由房主決定：${displayDur} 秒）`;
+    if (durationLockHint) {
+        durationLockHint.classList.toggle('hidden', !isGuestInRoom);
+        if (isGuestInRoom) durationLockHint.textContent = `（由房主決定：${displayDur} 秒）`;
     }
 
     document.querySelectorAll('.mode-btn[data-performance-mode]').forEach((btn) => {

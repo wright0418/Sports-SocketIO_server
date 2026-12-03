@@ -5,7 +5,7 @@
 
 import { normalizeServerUrl } from './gameLogic.js';
 
-const loadedScriptUrls = new Set();
+const loadingScriptPromises = new Map();
 
 async function ensureSdkLoaded(serverUrl) {
     if (window.EduSports?.EduSportsMultiplayer) {
@@ -15,23 +15,27 @@ async function ensureSdkLoaded(serverUrl) {
     const base = normalizeServerUrl(serverUrl);
     const scriptUrl = `${base}/sdk/edusports-sdk.global.js`;
 
-    if (!loadedScriptUrls.has(scriptUrl)) {
-        await new Promise((resolve, reject) => {
+    let loadPromise = loadingScriptPromises.get(scriptUrl);
+    if (!loadPromise) {
+        loadPromise = new Promise((resolve, reject) => {
             const script = document.createElement('script');
             script.src = scriptUrl;
             script.async = true;
-            script.onload = () => {
-                loadedScriptUrls.add(scriptUrl);
-                resolve();
-            };
+            script.onload = () => resolve();
             script.onerror = () => {
+                loadingScriptPromises.delete(scriptUrl);
+                script.remove();
                 reject(new Error(`無法載入 SDK：${scriptUrl}`));
             };
             document.head.appendChild(script);
         });
+        loadingScriptPromises.set(scriptUrl, loadPromise);
     }
 
+    await loadPromise;
+
     if (!window.EduSports?.EduSportsMultiplayer) {
+        loadingScriptPromises.delete(scriptUrl);
         throw new Error('EduSports SDK 載入失敗，請確認伺服器位址是否正確');
     }
     return window.EduSports;
@@ -46,6 +50,8 @@ export class JumpNetworkClient {
         this.rttMs = null;
         this.listeners = new Map();
         this.sdkUnsubscribers = [];
+        this.connectPromise = null;
+        this.connectingUrl = '';
     }
 
     on(event, handler) {
@@ -80,66 +86,79 @@ export class JumpNetworkClient {
         if (this.sdk && this.isConnected && this.serverUrl === normalized) {
             return { clientInstanceId: this.clientInstanceId };
         }
-
-        if (this.sdk) {
-            this.disconnect();
+        if (this.connectPromise && this.connectingUrl === normalized) {
+            return this.connectPromise;
         }
 
-        const { EduSportsMultiplayer } = await ensureSdkLoaded(normalized);
-        this.serverUrl = normalized;
-        this.sdk = new EduSportsMultiplayer({
-            serverUrl: normalized,
-            modeId: 'multiplayer',
-            tickThrottleMs: 200,
-            heartbeatIntervalMs: 5000,
-            ackTimeoutMs: 6000,
-            autoReconnect: true,
-            offlineEventBufferEnabled: true,
-        });
+        this.connectingUrl = normalized;
+        this.connectPromise = (async () => {
+            if (this.sdk) {
+                this.disconnect();
+            }
 
-        const forwardEvents = [
-            'connected',
-            'disconnected',
-            'reconnected',
-            'clock:synced',
-            'rooms:updated',
-            'room:updated',
-            'player:joined',
-            'player:left',
-            'player:disconnected',
-            'player:reconnected',
-            'device:updated',
-            'match:countdown',
-            'match:start',
-            'game:state',
-            'score:broadcast',
-            'game:event',
-            'match:finish',
-            'match:result',
-            'server:error',
-        ];
-
-        for (const ev of forwardEvents) {
-            const unsub = this.sdk.on(ev, (data) => {
-                if (ev === 'connected') {
-                    this.isConnected = true;
-                    this.clientInstanceId = data?.clientInstanceId || this.clientInstanceId;
-                } else if (ev === 'disconnected') {
-                    this.isConnected = false;
-                } else if (ev === 'reconnected') {
-                    this.isConnected = true;
-                } else if (ev === 'clock:synced' && typeof data?.rttMs === 'number') {
-                    this.rttMs = data.rttMs;
-                }
-                this._emit(ev, data);
+            const { EduSportsMultiplayer } = await ensureSdkLoaded(normalized);
+            this.serverUrl = normalized;
+            this.sdk = new EduSportsMultiplayer({
+                serverUrl: normalized,
+                modeId: 'multiplayer',
+                tickThrottleMs: 200,
+                heartbeatIntervalMs: 5000,
+                ackTimeoutMs: 6000,
+                autoReconnect: true,
+                offlineEventBufferEnabled: true,
             });
-            this.sdkUnsubscribers.push(unsub);
-        }
 
-        const conn = await this.sdk.connect();
-        this.isConnected = true;
-        this.clientInstanceId = conn.clientInstanceId;
-        return conn;
+            const forwardEvents = [
+                'connected',
+                'disconnected',
+                'reconnected',
+                'clock:synced',
+                'rooms:updated',
+                'room:updated',
+                'player:joined',
+                'player:left',
+                'player:disconnected',
+                'player:reconnected',
+                'device:updated',
+                'match:countdown',
+                'match:start',
+                'game:state',
+                'score:broadcast',
+                'game:event',
+                'match:finish',
+                'match:result',
+                'server:error',
+            ];
+
+            for (const ev of forwardEvents) {
+                const unsub = this.sdk.on(ev, (data) => {
+                    if (ev === 'connected') {
+                        this.isConnected = true;
+                        this.clientInstanceId = data?.clientInstanceId || this.clientInstanceId;
+                    } else if (ev === 'disconnected') {
+                        this.isConnected = false;
+                    } else if (ev === 'reconnected') {
+                        this.isConnected = true;
+                    } else if (ev === 'clock:synced' && typeof data?.rttMs === 'number') {
+                        this.rttMs = data.rttMs;
+                    }
+                    this._emit(ev, data);
+                });
+                this.sdkUnsubscribers.push(unsub);
+            }
+
+            const conn = await this.sdk.connect();
+            this.isConnected = true;
+            this.clientInstanceId = conn.clientInstanceId;
+            return conn;
+        })();
+
+        try {
+            return await this.connectPromise;
+        } finally {
+            this.connectPromise = null;
+            this.connectingUrl = '';
+        }
     }
 
     disconnect() {
@@ -157,15 +176,22 @@ export class JumpNetworkClient {
 
     async fetchOpenRooms() {
         if (!this.serverUrl) return [];
-        const res = await fetch(`${this.serverUrl}/api/rooms`, {
-            method: 'GET',
-            mode: 'cors',
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-            throw new Error(data?.error?.message || `HTTP ${res.status}`);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
+        try {
+            const res = await fetch(`${this.serverUrl}/api/rooms`, {
+                method: 'GET',
+                mode: 'cors',
+                signal: controller.signal,
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                throw new Error(data?.error?.message || `HTTP ${res.status}`);
+            }
+            return data.rooms || [];
+        } finally {
+            clearTimeout(timeoutId);
         }
-        return data.rooms || [];
     }
 
     getLocalPlayers() {
@@ -231,12 +257,17 @@ export class JumpNetworkClient {
 
     emitJumpTick(playerId, { totalJumps, deltaJumps, rpm, energy = 0 }) {
         if (!this.sdk || !this.isConnected || !playerId) return;
-        this.sdk.emitPlayerTick(playerId, 'jump:tick', {
+        const payload = {
             totalJumps,
-            deltaJumps,
             rpm,
             energy,
-        });
+        };
+        // Only pass deltaJumps when explicitly set; omitting it lets the server compute
+        // (totalJumps - track.jumpCount) accurately across 200ms throttled tick coalescing.
+        if (Number.isFinite(deltaJumps)) {
+            payload.deltaJumps = deltaJumps;
+        }
+        this.sdk.emitPlayerTick(playerId, 'jump:tick', payload);
     }
 
     getServerNow() {
