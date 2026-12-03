@@ -48,7 +48,7 @@
 
 ### 1.4 `GET /api/rooms` 與 `GET /api/rooms/:codeOrId`
 - `GET /api/rooms`：查詢目前未關閉的公開房間列表（`PublicRoomSummary[]`，已移除 `ownerClientInstanceId` 與玩家 `clientInstanceId` 以防止冒名）。
-- `GET /api/rooms/:codeOrId`：依 `roomId` 或 6 碼 `roomCode` 取得單一房間快照。
+- `GET /api/rooms/:codeOrId`：依 `roomId` 或 6 碼 `roomCode` 取得單一公開房間摘要（`PublicRoomSummary`，同樣遮罩 `clientInstanceId`）。
 
 ### 1.5 `GET /api/matches/:matchId`
 查詢已結束比賽之結果與參與者紀錄：
@@ -104,16 +104,16 @@ const socket = io(serverOrigin, {
 | `room:updated` | 房間快照更新（`RoomSnapshot`） |
 | `rooms:updated` | Lobby 開放房間列表即時推播（`{ rooms: PublicRoomSummary[] }`） |
 | `player:joined` | 玩家加入房間通知 |
-| `player:left` | 玩家永久離開或超過 30 秒斷線保留期被移除通知 |
-| `player:disconnected` | 玩家網路斷線通知（進入保留期） |
-| `player:reconnected` | 玩家於保留期內重連成功通知 |
+| `player:left` | 玩家永久離開或超過 30 秒斷線保留期被移除通知（`{ roomId, playerIds, reason?: 'DISCONNECT_TIMEOUT' }`） |
+| `player:disconnected` | 玩家網路斷線通知，進入保留期（`{ roomId, clientInstanceId, playerIds }`） |
+| `player:reconnected` | 玩家於保留期內重連成功通知（`{ roomId, clientInstanceId, playerIds }`） |
 | `device:updated` | BLE 設備狀態變更通知 |
 | `match:countdown` | 比賽倒數通知（含 `startAtServerTime` 與 `serverNow`） |
 | `match:start` | 比賽正式開始（含初始 `MatchSnapshot`） |
 | `game:state` | 權威共享狀態快照（`MatchSnapshot`） |
 | `score:broadcast` | 節流分數與排行廣播（約 4Hz） |
 | `game:event` | 關鍵遊戲事件廣播（如 `bomb:passed`、`bomb:exploded`） |
-| `match:finish` | 比賽結束通知 |
+| `match:finish` | 比賽結束通知（`{ matchId, roomId, endedAt, reason }`） |
 | `match:result` | 最終名次與勝負結果（`MatchResult`） |
 | `server:error` | 未攜帶 Ack 時的錯誤通知 |
 

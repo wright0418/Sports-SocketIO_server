@@ -55,7 +55,21 @@
 
 ---
 
-## 3. 後續可選擴充方向
+## 3. 第三階段安全與效能優化（已完成）
 
-1. **多實例水平擴充**：未來單機負載飽和需部署多個 Server 實例時，導入 `@socket.io/redis-adapter` 搭配 Sticky Sessions。
-2. **新遊戲模式擴充**：依 `GameModeServerModule` 介面實作更多遊戲模式。
+1. **單一房間查詢遮罩與 Auth Rate Limit**（[routes.ts](file:///mnt/Project/GameServre-socketIO/packages/server/src/http/routes.ts)、[RoomManager.ts](file:///mnt/Project/GameServre-socketIO/packages/server/src/managers/RoomManager.ts)、[errors.ts](file:///mnt/Project/GameServre-socketIO/packages/shared/src/errors.ts)）
+   - 抽出 `toPublicRoomSummary()`，`GET /api/rooms/:codeOrId` 與 `GET /api/rooms` 統一回傳遮罩 `ownerClientInstanceId` 與 `clientInstanceId` 的 `PublicRoomSummary`。
+   - 為 `POST /api/auth/session` 加入依來源 IP 的固定視窗 Rate Limiter（預設每分鐘 60 次，超限回傳 HTTP `429` 與 `ErrorCode.RATE_LIMITED`），並設定 `trust proxy` 以相容 Caddy 反向代理。
+2. **按需啟動 Tick Loop**（[MatchManager.ts](file:///mnt/Project/GameServre-socketIO/packages/server/src/managers/MatchManager.ts)）
+   - `MatchManager` 的 100ms Tick Loop 僅在 `activeMatches.size > 0` 時啟動，所有賽局結束歸零後自動清除計時器，避免閒置時 CPU 空轉。
+3. **`seenEventIds` 容量上限控制**（[GameEventManager.ts](file:///mnt/Project/GameServre-socketIO/packages/server/src/managers/GameEventManager.ts)）
+   - 單場賽局的 `seenEventIds` 設定 `MAX_SEEN_EVENT_IDS = 5000` FIFO 上限，搭配嚴格遞增 `sequence` 驗證防止記憶體隨事件數無限成長。
+4. **單元測試與型別檢查**（[unit.test.ts](file:///mnt/Project/GameServre-socketIO/packages/server/test/unit.test.ts)、[package.json](file:///mnt/Project/GameServre-socketIO/package.json)）
+   - 新增 `TeamManager`、`RoomManager`、`BombPassModeModule`、`GameEventManager` 與 HTTP 路由單元測試，並於根目錄加入 `npm run typecheck`。
+
+---
+
+## 4. 後續可選擴充方向
+
+1. **多實例水平擴充**：未來單機負載飽和需部署多個 Server 實例時，導入 `@socket.io/redis-adapter` 搭配 Sticky Sessions，並將 `RoomManager` / `MatchManager` 熱狀態外移至 Redis。
+2. **新遊戲模式擴充與既有遊戲整合**：依 `GameModeServerModule` 介面實作其餘規劃模式（`duel`、`island-relay`、`territory-war` 等），並啟動 Phase 0 盤點既有 HTML 跳繩遊戲以導入 `@edusports/sdk`。

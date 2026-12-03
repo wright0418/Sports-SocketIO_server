@@ -1,8 +1,12 @@
-# EduSports V2.0 — Competition Server & Multiplayer SDK 實作規劃書
+git commit# EduSports V2.0 — Competition Server & Multiplayer SDK 實作規劃書
 
-**文件版本：** 1.1（已納入 6 項架構與效能最佳化）  
+**文件版本：** 1.2（已與實際實作同步，Phase 1 Milestones 1–5 已完成並通過驗證）  
 **依據規格：** [README.md](../README.md)（EduSports V2.0 Phase 1 SRS V2.0.1）  
 **規劃範圍：** Competition Server、Multiplayer SDK、共用協議層與測試驗證遊戲（既有 HTML 遊戲將於後續階段整合）
+
+> **目前開發進度摘要（2026-12）**
+> - **已完成（Milestones 1–5）**：`@edusports/shared`、`@edusports/sdk`（ESM + IIFE）、`@edusports/server`（PostgreSQL + Drizzle 10 張表、JWT、1–6 玩家多工、`multiplayer` 與 `bomb-pass` 雙模式、`rooms:updated` Lobby 即時推播、子路徑 `/games-server` & `/sports-server`）、`packages/test-client`、Docker 容器化部署（`edusports-postgres` + `edusports-server`），以及 Vitest 整合與安全測試（6/6 通過）。
+> - **尚未開始（後續階段）**：既有自營 HTML 跳繩遊戲盤點（Phase 0）與逐款導入 `@edusports/sdk`（Phase 3+）；其餘 8 款規劃中遊戲模式（如 `duel`、`island-relay` 等）尚未實作。
 
 ---
 
@@ -38,6 +42,7 @@ GameServre-socketIO/
 ├── docs/
 │   ├── implementation-plan.md            # 本實作規劃書
 │   ├── protocol.md                       # Socket.IO 與 REST API 協議文件
+│   ├── sdk-integration-guide.md          # 運動遊戲開發 SDK 整合指南
 │   ├── deployment-pi5.md                 # Raspberry Pi 5 開發與容器部署指南
 │   ├── deployment-subpath.md             # 子路徑反向代理部署說明 (/games-server, /sports-server)
 │   └── code-review-and-optimization.md   # Code Review 與最佳化紀錄
@@ -163,26 +168,26 @@ GameServre-socketIO/
 
 ## 5. 分階段開發與驗證計畫（SDK 提前並進）
 
-### Milestone 1：Monorepo 骨架、Docker PostgreSQL 與 `@edusports/shared`
-- 建立 workspaces 根設定、`tsconfig.base.json`、`docker-compose.yml`（PostgreSQL 16）。
+### Milestone 1：Monorepo 骨架、Docker 環境與 `@edusports/shared`（已完成）
+- 建立 workspaces 根設定、`tsconfig.base.json`、`Dockerfile`、`docker-compose.yml`（PostgreSQL 16 + Competition Server）。
 - 建立 `@edusports/shared`（Event Envelope、Per-Player Sequence 規格、Ack 回應格式、所有 Zod Schema 與 ErrorCode）。
 
-### Milestone 2：PostgreSQL Schema、Auth（JWT）與 Room/Match 核心 + `@edusports/sdk` 核心骨架
+### Milestone 2：PostgreSQL Schema、Auth（JWT）與 Room/Match 核心 + `@edusports/sdk` 核心骨架（已完成）
 - 建立 Drizzle 10 張資料表與冪等建表腳本、`PersistenceService`（含 500ms 批次寫入佇列）。
 - 實作 `POST /api/auth/session`、Socket.IO Auth & Heartbeat 對時、`PlayerManager`（1～6 本地玩家）、`RoomManager`（含 `room:reset` 續玩）、`MatchManager`。
 - 同步建立 `@edusports/sdk` 核心骨架（連線、JWT 管理、對時、Ack Promise 封裝、1～6 玩家註冊）。
 
-### Milestone 3：Game Mode 雙模式實作與事件安全驗證管線
-- 實作 `GameModeRegistry`、`GameEventManager`（8 步驟驗證）、`GameStateManager`、`ScoreManager`、`TeamManager`、`MatchHistoryManager`。
+### Milestone 3：Game Mode 雙模式實作與事件安全驗證管線（已完成）
+- 實作 `GameModeRegistry`、`GameEventManager`（8 步驟驗證）、`TeamManager`、`MatchManager`（狀態與計分廣播）及 `PersistenceService`（事件批次寫入與賽果持久化）。
 - 實作 `multiplayer` 與 `bomb-pass` 兩個 Server Rule Modules。
 - 補齊 `@edusports/sdk` 節流發送（`emitPlayerTick`）、斷線自動恢復與 Snapshot 同步。
 
-### Milestone 4：Test HTML Game Client（模擬 1～6 支 BLE 跳繩）
+### Milestone 4：Test HTML Game Client（模擬 1～6 支 BLE 跳繩）（已完成）
 - 建立 `packages/test-client` 純 HTML/JS 測試網頁：
   - 引入編譯後的 `edusports-sdk.global.js`。
   - 模擬 1～6 支跳繩（獨立 BLE 狀態開關、手動跳繩與自動 RPM）。
-  - 支援開房/加房、觀賽、遊玩 `multiplayer` 與 `bomb-pass`、斷線重連測試與同房續玩（`room:reset`）。
+  - 支援開房/加房、Lobby 即時房間列表（`rooms:updated`）、觀賽、遊玩 `multiplayer` 與 `bomb-pass`、斷線重連測試與同房續玩（`room:reset`）。
 
-### Milestone 5：自動化整合/安全測試與部署文件
+### Milestone 5：自動化整合/安全測試與部署文件（已完成）
 - 使用 Vitest + 真實 `@edusports/sdk` 執行端到端與安全性測試（涵蓋 README 19.2～19.4 所有項目）。
-- 交付 `docs/protocol.md` 與 `docs/deployment-pi5.md`。
+- 交付 `docs/protocol.md`、`docs/sdk-integration-guide.md`、`docs/deployment-pi5.md`、`docs/deployment-subpath.md` 與 `docs/code-review-and-optimization.md`。

@@ -7,6 +7,7 @@
   ],
   "scripts": {
     "build": "npm run build -w @edusports/shared && npm run build -w @edusports/sdk && npm run build -w @edusports/server",
+    "typecheck": "tsc --noEmit -p packages/shared/tsconfig.json && tsc --noEmit -p packages/sdk/tsconfig.json && tsc --noEmit -p packages/server/tsconfig.json",
     "dev": "npm run dev -w @edusports/server",
     "start": "npm run start -w @edusports/server",
     "test": "npm run test -w @edusports/server",

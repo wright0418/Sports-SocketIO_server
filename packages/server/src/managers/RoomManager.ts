@@ -396,30 +396,32 @@ export class RoomManager {
   listPublicRooms(): PublicRoomSummary[] {
     return Array.from(this.rooms.values())
       .filter((r) => r.status !== RoomState.CLOSED)
-      .map((r) => {
-        const snap = this.toSnapshot(r);
-        return {
-          roomId: snap.roomId,
-          roomCode: snap.roomCode,
-          gameModeId: snap.gameModeId,
-          ownerPlayerId: snap.ownerPlayerId,
-          status: snap.status,
-          maxPlayers: snap.maxPlayers,
-          players: snap.players.map((p) => ({
-            playerId: p.playerId,
-            displayName: p.displayName,
-            role: p.role,
-            teamId: p.teamId,
-            deviceId: p.deviceId,
-            ready: p.ready,
-            connectionStatus: p.connectionStatus,
-          })),
-          teams: snap.teams,
-          activeMatchId: snap.activeMatchId,
-          config: snap.config,
-          createdAt: snap.createdAt,
-        };
-      });
+      .map((r) => this.toPublicRoomSummary(r));
+  }
+
+  toPublicRoomSummary(room: RoomRecord): PublicRoomSummary {
+    const snap = this.toSnapshot(room);
+    return {
+      roomId: snap.roomId,
+      roomCode: snap.roomCode,
+      gameModeId: snap.gameModeId,
+      ownerPlayerId: snap.ownerPlayerId,
+      status: snap.status,
+      maxPlayers: snap.maxPlayers,
+      players: snap.players.map((p) => ({
+        playerId: p.playerId,
+        displayName: p.displayName,
+        role: p.role,
+        teamId: p.teamId,
+        deviceId: p.deviceId,
+        ready: p.ready,
+        connectionStatus: p.connectionStatus,
+      })),
+      teams: snap.teams,
+      activeMatchId: snap.activeMatchId,
+      config: snap.config,
+      createdAt: snap.createdAt,
+    };
   }
 
   getActiveParticipants(room: RoomRecord): PlayerState[] {

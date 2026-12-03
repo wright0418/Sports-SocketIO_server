@@ -1,4 +1,4 @@
-import express, { type Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -20,14 +20,58 @@ const AuthSessionBodySchema = z.object({
   modeId: z.string().min(1).max(64).optional(),
 });
 
+function createIpRateLimiter(options: {
+  windowMs: number;
+  maxRequests: number;
+}): RequestHandler {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    const existing = buckets.get(key);
+
+    if (!existing || existing.resetAt <= now) {
+      if (buckets.size > 5000) {
+        for (const [k, v] of buckets) {
+          if (v.resetAt <= now) buckets.delete(k);
+        }
+      }
+      buckets.set(key, { count: 1, resetAt: now + options.windowMs });
+      next();
+      return;
+    }
+
+    if (existing.count >= options.maxRequests) {
+      res.status(429).json({
+        ok: false,
+        error: {
+          code: ErrorCode.RATE_LIMITED,
+          message: 'Too many auth session requests, please try again later',
+        },
+      });
+      return;
+    }
+
+    existing.count += 1;
+    next();
+  };
+}
+
 export function createHttpApp(deps: {
   config: ServerConfig;
   modeRegistry: GameModeRegistry;
   roomManager: RoomManager;
   matchManager: MatchManager;
   persistence: PersistenceService;
+  authRateLimit?: { windowMs: number; maxRequests: number };
 }): Express {
   const app = express();
+  app.set('trust proxy', 1);
+
+  const authRateLimiter = createIpRateLimiter(
+    deps.authRateLimit ?? { windowMs: 60_000, maxRequests: 60 },
+  );
 
   app.use(
     cors({
@@ -48,7 +92,7 @@ export function createHttpApp(deps: {
     });
   });
 
-  router.post('/api/auth/session', (req, res) => {
+  router.post('/api/auth/session', authRateLimiter, (req, res) => {
     const parsed = AuthSessionBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({
@@ -118,7 +162,7 @@ export function createHttpApp(deps: {
     }
     res.json({
       ok: true,
-      room: deps.roomManager.toSnapshot(room),
+      room: deps.roomManager.toPublicRoomSummary(room),
     });
   });
 

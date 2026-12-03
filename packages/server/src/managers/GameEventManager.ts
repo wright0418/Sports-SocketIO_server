@@ -11,6 +11,8 @@ import type { GameModeServerModule, ModeEventOutcome } from '../modes/types.js';
 import type { PlayerManager } from './PlayerManager.js';
 import type { RoomRecord } from './RoomManager.js';
 
+export const MAX_SEEN_EVENT_IDS = 5000;
+
 export interface ActiveMatchContext {
   matchId: string;
   room: RoomRecord;
@@ -127,6 +129,12 @@ export class GameEventManager {
 
     // Record accepted eventId & sequence only after validation succeeds
     match.seenEventIds.add(envelope.eventId);
+    if (match.seenEventIds.size > MAX_SEEN_EVENT_IDS) {
+      const oldestEventId = match.seenEventIds.values().next().value;
+      if (oldestEventId !== undefined) {
+        match.seenEventIds.delete(oldestEventId);
+      }
+    }
     match.lastSequenceByPlayer.set(envelope.playerId, envelope.sequence);
     if (envelope.isOfflineReplay) {
       match.playerDisconnectWindowMs.delete(envelope.playerId);

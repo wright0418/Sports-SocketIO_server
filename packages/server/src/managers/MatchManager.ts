@@ -54,11 +54,28 @@ export class MatchManager {
   ) {}
 
   startTickLoop(): void {
+    if (this.activeMatches.size > 0) {
+      this.ensureTickLoopRunning();
+    }
+  }
+
+  isTickLoopRunning(): boolean {
+    return this.tickLoopTimer !== null;
+  }
+
+  private ensureTickLoopRunning(): void {
     if (this.tickLoopTimer) return;
     this.tickLoopTimer = setInterval(() => {
       void this.processTicks();
     }, this.options.tickIntervalMs);
     this.tickLoopTimer.unref();
+  }
+
+  private stopTickLoopIfIdle(): void {
+    if (this.activeMatches.size === 0 && this.tickLoopTimer) {
+      clearInterval(this.tickLoopTimer);
+      this.tickLoopTimer = null;
+    }
   }
 
   stopTickLoop(): void {
@@ -124,6 +141,7 @@ export class MatchManager {
     };
 
     this.activeMatches.set(matchId, managed);
+    this.ensureTickLoopRunning();
 
     const roomSnapshot = this.roomManager.setRoomMatchState(
       room.roomId,
@@ -328,6 +346,7 @@ export class MatchManager {
       if (oldestKey) this.finishedResults.delete(oldestKey);
     }
     this.activeMatches.delete(matchId);
+    this.stopTickLoopIfIdle();
 
     const finalSnapshot = this.buildSnapshot(match, now);
     await this.persistence.saveStateSnapshot(

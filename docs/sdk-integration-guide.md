@@ -151,15 +151,15 @@ await sdk.resetRoom({
 | `room:updated` | `RoomSnapshot` | 房間成員、準備狀態或房間狀態變更 |
 | `player:joined` | `{ roomId, players }` | 有玩家加入房間 |
 | `player:left` | `{ roomId, playerIds }` | 有玩家離開或逾時移除 |
-| `player:disconnected` | `{ roomId, playerIds, gracePeriodMs }` | 玩家斷線進入 30 秒保留期 |
-| `player:reconnected` | `{ roomId, playerIds }` | 玩家於保留期內重連 |
+| `player:disconnected` | `{ roomId, clientInstanceId, playerIds }` | 玩家斷線進入 30 秒保留期 |
+| `player:reconnected` | `{ roomId, clientInstanceId, playerIds }` | 玩家於保留期內重連 |
 | `device:updated` | `DeviceState` | 房間內 BLE 裝置狀態變更 |
 | `match:countdown` | `{ matchId, roomId, gameModeId, countdownMs, startAtServerTime, serverNow }` | 開賽倒數開始（請用 `sdk.getServerNow()` 對照 `startAtServerTime`） |
 | `match:start` | `MatchSnapshot` | 比賽正式開始（含初始分數與模式狀態） |
 | `game:state` | `MatchSnapshot` | 伺服器權威狀態更新（如炸彈轉移、玩家淘汰） |
 | `score:broadcast` | `{ matchId, roomId, serverNow, stateVersion, scores, teams }` | 約 4Hz 節流分數與排行廣播 |
 | `game:event` | `{ matchId, roomId, eventType, payload, serverTimestamp }` | 關鍵遊戲事件廣播（如 `bomb:passed`、`bomb:exploded`） |
-| `match:finish` | `{ matchId, roomId, reason, serverNow }` | 比賽結束通知 |
+| `match:finish` | `{ matchId, roomId, endedAt, reason }` | 比賽結束通知 |
 | `match:result` | `MatchResult` | 最終名次、總分與勝負結果 |
 | `server:error` | `{ code, message, details? }` | 伺服器非 Ack 錯誤通知 |
 
