@@ -168,6 +168,8 @@ export class PlayerManager {
       role: PlayerRole.PLAYER,
       teamId: input.teamId ?? null,
       deviceId: input.deviceId ?? null,
+      deviceConnected: false,
+      seatIndex: null,
       ready: false,
       connectionStatus: ConnectionStatus.CONNECTED,
       disconnectedAt: null,
@@ -255,10 +257,12 @@ export class PlayerManager {
     if (input.assignedPlayerId) {
       const player = this.assertPlayerOwned(clientInstanceId, input.assignedPlayerId);
       player.deviceId = input.deviceId;
+      player.deviceConnected = input.connectionStatus === DeviceConnectionStatus.CONNECTED;
     } else if (input.assignedPlayerId === null) {
       for (const p of this.getClientPlayers(clientInstanceId)) {
         if (p.deviceId === input.deviceId) {
           p.deviceId = null;
+          p.deviceConnected = false;
         }
       }
     }

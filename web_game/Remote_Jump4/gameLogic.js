@@ -32,12 +32,61 @@ export const DEFAULT_GAME_CONFIG = Object.freeze({
     layoutMode: LAYOUT_MODES.AUTO,
 });
 
+export const ROOM_PLAYER_PALETTE = Object.freeze([
+    Object.freeze({ color: '#00f0ff', glow: 'rgba(0, 240, 255, 0.6)', border: 'rgba(0, 240, 255, 0.45)' }),
+    Object.freeze({ color: '#ff3c00', glow: 'rgba(255, 60, 0, 0.6)', border: 'rgba(255, 60, 0, 0.45)' }),
+    Object.freeze({ color: '#4ade80', glow: 'rgba(74, 222, 128, 0.6)', border: 'rgba(74, 222, 128, 0.45)' }),
+    Object.freeze({ color: '#a855f7', glow: 'rgba(168, 85, 247, 0.6)', border: 'rgba(168, 85, 247, 0.45)' }),
+    Object.freeze({ color: '#facc15', glow: 'rgba(250, 204, 21, 0.6)', border: 'rgba(250, 204, 21, 0.45)' }),
+    Object.freeze({ color: '#f472b6', glow: 'rgba(244, 114, 182, 0.6)', border: 'rgba(244, 114, 182, 0.45)' }),
+    Object.freeze({ color: '#38bdf8', glow: 'rgba(56, 189, 248, 0.6)', border: 'rgba(56, 189, 248, 0.45)' }),
+    Object.freeze({ color: '#a3e635', glow: 'rgba(163, 230, 53, 0.6)', border: 'rgba(163, 230, 53, 0.45)' }),
+    Object.freeze({ color: '#fb7185', glow: 'rgba(251, 113, 133, 0.6)', border: 'rgba(251, 113, 133, 0.45)' }),
+    Object.freeze({ color: '#818cf8', glow: 'rgba(129, 140, 248, 0.6)', border: 'rgba(129, 140, 248, 0.45)' }),
+    Object.freeze({ color: '#2dd4bf', glow: 'rgba(45, 212, 191, 0.6)', border: 'rgba(45, 212, 191, 0.45)' }),
+    Object.freeze({ color: '#fb923c', glow: 'rgba(251, 146, 60, 0.6)', border: 'rgba(251, 146, 60, 0.45)' }),
+]);
+
 export const PLAYER_COLORS = Object.freeze({
-    1: '#00f0ff',
-    2: '#ff3c00',
-    3: '#4ade80',
-    4: '#a855f7',
+    1: ROOM_PLAYER_PALETTE[0].color,
+    2: ROOM_PLAYER_PALETTE[1].color,
+    3: ROOM_PLAYER_PALETTE[2].color,
+    4: ROOM_PLAYER_PALETTE[3].color,
 });
+
+export function getSeatTheme(seatIndex) {
+    const safeSeat = Number.isInteger(seatIndex) && seatIndex >= 1 ? seatIndex : 1;
+    return ROOM_PLAYER_PALETTE[(safeSeat - 1) % ROOM_PLAYER_PALETTE.length];
+}
+
+const VIRTUAL_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generateVirtualCode(length = 4) {
+    let code = '';
+    for (let i = 0; i < length; i++) {
+        code += VIRTUAL_CODE_CHARS[Math.floor(Math.random() * VIRTUAL_CODE_CHARS.length)];
+    }
+    return code;
+}
+
+export function extractBleSuffix(deviceName) {
+    if (typeof deviceName !== 'string') return null;
+    const cleaned = deviceName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    if (!cleaned) return null;
+    return cleaned.slice(-4);
+}
+
+export function buildAutoPlayerName({
+    seatIndex = null,
+    localIndex = 1,
+    bleSuffix = null,
+    virtualCode = '0000',
+    isSimulated = false,
+} = {}) {
+    const num = Number.isInteger(seatIndex) && seatIndex >= 1 ? seatIndex : (Number(localIndex) || 1);
+    const suffix = bleSuffix || (isSimulated ? `SIM${Number(localIndex) || 1}` : (virtualCode || '0000'));
+    return `P${num}_${suffix}`;
+}
 
 export const TRIGGER_KEY_MAP = Object.freeze({
     1: ['KeyQ', 'KeyA'],
@@ -48,13 +97,18 @@ export const TRIGGER_KEY_MAP = Object.freeze({
 
 export function createInitialPlayers() {
     return PLAYER_INDICES.reduce((players, idx) => {
+        const virtualCode = generateVirtualCode(4);
         players[idx] = {
             id: idx,
             connected: false,
+            isSimulated: false,
             isRemote: false,
             remotePlayerId: null,
             sdkPlayerId: null,
-            displayName: `P${idx}`,
+            seatIndex: null,
+            virtualCode,
+            bleSuffix: null,
+            displayName: buildAutoPlayerName({ localIndex: idx, virtualCode }),
             device: null,
             txChar: null,
             rxChar: null,

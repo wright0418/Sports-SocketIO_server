@@ -205,6 +205,14 @@ export function attachSocketGateway(deps: {
       handleAsync(ack, () => {
         const input = parseWithAck(PlayerJoinSchema, rawPayload);
         const player = playerManager.addLocalPlayer(clientInstanceId, input);
+        const roomId = playerManager.getPlayerRoom(player.playerId);
+        if (roomId) {
+          const room = roomManager.getRoom(roomId);
+          if (room) {
+            io.to(roomId).emit(ServerEvents.ROOM_UPDATED, roomManager.toSnapshot(room));
+            broadcastLobbyRooms();
+          }
+        }
         return { player };
       });
     });
@@ -247,6 +255,10 @@ export function attachSocketGateway(deps: {
         const roomIds = playerManager.getClientRoomIds(clientInstanceId);
         for (const rid of roomIds) {
           io.to(rid).emit(ServerEvents.DEVICE_UPDATED, device);
+          const room = roomManager.getRoom(rid);
+          if (room) {
+            io.to(rid).emit(ServerEvents.ROOM_UPDATED, roomManager.toSnapshot(room));
+          }
         }
         return { device };
       });

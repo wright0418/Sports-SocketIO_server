@@ -3,7 +3,7 @@
 //  Connects Remote_Jump4 (external host) to Game Server Socket.IO
 // =====================================================
 
-import { normalizeServerUrl } from './gameLogic.js';
+import { normalizeServerUrl } from './gameLogic.js?v=1.1.0';
 
 const loadingScriptPromises = new Map();
 
@@ -198,9 +198,11 @@ export class JumpNetworkClient {
         return this.sdk ? this.sdk.getLocalPlayers() : [];
     }
 
-    async registerLocalPlayer({ displayName, deviceId, teamId = null }) {
+    async registerLocalPlayer({ playerId, displayName, deviceId, teamId = null }) {
         if (!this.sdk) throw new Error('尚未連線至伺服器');
-        return this.sdk.registerLocalPlayer({ displayName, deviceId, teamId });
+        const payload = { displayName, deviceId, teamId };
+        if (playerId) payload.playerId = playerId;
+        return this.sdk.registerLocalPlayer(payload);
     }
 
     async removeLocalPlayer(playerId) {
@@ -234,6 +236,11 @@ export class JumpNetworkClient {
     async leaveRoom() {
         if (!this.sdk) return;
         return this.sdk.leaveRoom();
+    }
+
+    async setPlayerReady(playerId, ready = true) {
+        if (!this.sdk || !playerId) return null;
+        return this.sdk.setReady(playerId, ready);
     }
 
     async setAllLocalPlayersReady(ready = true) {

@@ -78,9 +78,11 @@ export class RoomManager {
     }
 
     const playerMap = new Map<string, PlayerState>();
+    let nextSeat = 1;
     for (const p of localPlayers) {
       p.role = PlayerRole.PLAYER;
       p.ready = false;
+      p.seatIndex = nextSeat++;
       playerMap.set(p.playerId, p);
       this.playerManager.setPlayerRoom(p.playerId, roomId);
     }
@@ -155,6 +157,7 @@ export class RoomManager {
 
       p.role = mustSpectate ? PlayerRole.SPECTATOR : PlayerRole.PLAYER;
       p.ready = false;
+      p.seatIndex = mustSpectate ? null : this.allocateSeatIndex(room);
       if (!mustSpectate) {
         assignedCount += 1;
       }
@@ -227,6 +230,7 @@ export class RoomManager {
       if (player.clientInstanceId !== clientInstanceId) continue;
       if (specificPlayerId && pid !== specificPlayerId) continue;
       room.players.delete(pid);
+      player.seatIndex = null;
       this.playerManager.setPlayerRoom(pid, null);
       removedPlayerIds.push(pid);
     }
@@ -414,6 +418,8 @@ export class RoomManager {
         role: p.role,
         teamId: p.teamId,
         deviceId: p.deviceId,
+        deviceConnected: Boolean(p.deviceConnected),
+        seatIndex: p.seatIndex ?? null,
         ready: p.ready,
         connectionStatus: p.connectionStatus,
       })),
@@ -449,6 +455,24 @@ export class RoomManager {
       config: room.config,
       createdAt: room.createdAt,
     };
+  }
+
+  private allocateSeatIndex(room: RoomRecord): number {
+    const used = new Set<number>();
+    for (const existing of room.players.values()) {
+      if (
+        existing.role === PlayerRole.PLAYER &&
+        typeof existing.seatIndex === 'number' &&
+        existing.seatIndex >= 1
+      ) {
+        used.add(existing.seatIndex);
+      }
+    }
+    let seat = 1;
+    while (used.has(seat)) {
+      seat += 1;
+    }
+    return seat;
   }
 
   private resolveClientPlayersForRoom(

@@ -61,13 +61,14 @@ const player = await sdk.registerLocalPlayer({
   deviceId: 'Rope_0001', // 選填，對應 BLE 跳繩設備 ID
   teamId: null,          // 選填，隊伍 ID
 });
-// 回傳 PlayerState：{ playerId, clientInstanceId, displayName, deviceId, teamId, role, ready, connectionStatus }
+// 回傳 PlayerState：{ playerId, clientInstanceId, displayName, deviceId, deviceConnected, seatIndex, teamId, role, ready, connectionStatus }
 ```
 - 同一瀏覽器（`clientInstanceId`）上限由伺服器 `MAX_LOCAL_PLAYERS_PER_CLIENT`（預設 `6`）控制；超過會拋出 `SdkError`（`code: 'LOCAL_PLAYER_LIMIT_EXCEEDED'`）。
+- 若帶入既有 `playerId` 再次呼叫 `sdk.registerLocalPlayer({ playerId, displayName, deviceId })`，可原地更新玩家名稱／設備 ID；若玩家已在房間內，伺服器會即時廣播 `room:updated` 給房內所有人。
 - 其他玩家／設備管理方法：
   - `sdk.getLocalPlayers()`：取得目前已註冊的本地玩家陣列。
   - `await sdk.removeLocalPlayer(playerId)`：移除本地玩家並退出其所在房間。
-  - `await sdk.updateDeviceStatus({ deviceId, connectionStatus: 'CONNECTED' | 'DISCONNECTED' | 'UNKNOWN', assignedPlayerId })`：回報單支 BLE 跳繩連線狀態（不影響同機其他玩家）。
+  - `await sdk.updateDeviceStatus({ deviceId, connectionStatus: 'CONNECTED' | 'DISCONNECTED' | 'UNKNOWN', assignedPlayerId })`：回報單支 BLE 跳繩連線狀態，同步更新該玩家的 `deviceConnected` 並廣播 `room:updated`（不影響同機其他玩家）。
 
 ---
 

@@ -83,6 +83,8 @@ export interface PlayerState {
   role: PlayerRoleType;
   teamId: string | null;
   deviceId: string | null;
+  deviceConnected?: boolean;
+  seatIndex?: number | null;
   ready: boolean;
   connectionStatus: ConnectionStatusType;
   disconnectedAt: number | null;
@@ -184,6 +186,8 @@ export interface PublicRoomPlayer {
   role: PlayerRoleType;
   teamId: string | null;
   deviceId: string | null;
+  deviceConnected?: boolean;
+  seatIndex?: number | null;
   ready: boolean;
   connectionStatus: ConnectionStatusType;
 }

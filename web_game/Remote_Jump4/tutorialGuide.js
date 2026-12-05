@@ -166,7 +166,7 @@ export function initTutorialGuide({
                     renderBody: () => `
                         <p class="guide-lead">點左上角發光的 <strong>「🌐 選房間」</strong> 按鈕，照著視窗裡兩步做：</p>
                         <ul class="guide-steps-list">
-                            <li><strong>① 先選這台電腦有幾人要跳</strong>，並打上名字。</li>
+                            <li><strong>① 先選這台電腦有幾人要跳</strong>（系統會自動依藍芽跳繩後 4 碼命名）。</li>
                             <li><strong>② 接著看你是「開新房」還是「加入別人」：</strong><br>
                                 • <strong>👑 開新房間</strong>：選好幾秒 ➡️ 按 <strong>「🏠 開新房間」</strong> ➡️ 把 6 碼房號告訴朋友。<br>
                                 • <strong>🎒 加入別人的房間（有兩種選擇）</strong>：<br>

@@ -82,12 +82,12 @@ const socket = io(serverOrigin, {
 |---|---|---|
 | `client:register` | `{ clientInstanceId, sdkVersion?, modeId? }` | 註冊/恢復 Client Instance，並於斷線重連時自動重新加入原房間 Socket Room |
 | `client:heartbeat` | `{ t0 }` | 回傳 `{ t0, serverNow }` 供 SDK 計算 RTT 與 `serverTimeOffset` |
-| `player:join` | `{ playerId?, displayName, deviceId?, teamId? }` | 在同一 Client 下註冊本地玩家（上限受 `MAX_LOCAL_PLAYERS_PER_CLIENT=6` 限制） |
+| `player:join` | `{ playerId?, displayName, deviceId?, teamId? }` | 在同一 Client 下註冊或原地更新（帶入既有 `playerId`）本地玩家；若玩家已在房間內，會自動廣播 `room:updated` 與 `rooms:updated`（上限受 `MAX_LOCAL_PLAYERS_PER_CLIENT=6` 限制） |
 | `player:leave` | `{ playerId }` | 移除本地玩家並離開所在房間 |
 | `player:ready` | `{ playerId, ready }` | 設定單一本地玩家準備狀態 |
-| `device:status` | `{ deviceId, deviceType?, connectionStatus, assignedPlayerId?, lastDataTimestamp? }` | 回報單支 BLE 跳繩設備連線狀態（斷線隔離，不影響同機其他玩家） |
-| `room:create` | `{ gameModeId, maxPlayers?, config?, playerIds? }` | 建立房間，自動以註冊之本地玩家加入 |
-| `room:join` | `{ roomCodeOrId, asSpectator?, playerIds? }` | 加入房間（滿員、開賽中或指定 `asSpectator` 時賦予 `SPECTATOR` 角色） |
+| `device:status` | `{ deviceId, deviceType?, connectionStatus, assignedPlayerId?, lastDataTimestamp? }` | 回報單支 BLE 跳繩設備連線狀態（同步更新 `PlayerState.deviceConnected` 並廣播 `device:updated` 與 `room:updated`，斷線隔離不影響同機其他玩家） |
+| `room:create` | `{ gameModeId, maxPlayers?, config?, playerIds? }` | 建立房間，自動以註冊之本地玩家加入並依順序配發固定 `seatIndex`（1 起算） |
+| `room:join` | `{ roomCodeOrId, asSpectator?, playerIds? }` | 加入房間並配發最小未使用 `seatIndex`（滿員、開賽中或指定 `asSpectator` 時賦予 `SPECTATOR` 角色且 `seatIndex = null`） |
 | `room:leave` | `{ roomId? }` | 離開房間 |
 | `room:reset` | `{ roomId, gameModeId?, config? }` | 房主專用：將 `FINISHED` 房間重置為 `WAITING` 以續玩下一局（保留 Web Bluetooth 連線） |
 | `match:request_start` | `{ roomId, countdownMs? }` | 房主專用：檢查最低人數與全體準備狀態後啟動開賽倒數 |

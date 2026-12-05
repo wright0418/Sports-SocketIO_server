@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>跨域跳繩大亂鬥</title>
-    <link rel="stylesheet" href="game.css">
+    <link rel="stylesheet" href="game.css?v=1.1.0">
 </head>
 
 <body>
@@ -43,7 +43,10 @@
     </header>
 
     <div id="room-status-banner" class="room-status-banner hidden">
-        <span id="room-banner-text">房號: ------ · 等待玩家加入中...</span>
+        <div class="room-banner-main">
+            <span id="room-banner-text">房號: ------ · 等待玩家加入中...</span>
+            <div id="room-waiting-list" class="room-waiting-list hidden"></div>
+        </div>
         <div class="room-banner-actions">
             <button type="button" id="banner-copy-code-btn" class="banner-btn">📋 複製房號</button>
             <button type="button" id="banner-leave-btn" class="banner-btn danger">離開房間</button>
@@ -58,7 +61,8 @@
                 <div class="winner-trophy hidden" id="p1-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
                     <span class="player-role-tag" id="p1-role-tag">🏠 這台電腦</span>
-                    <span class="player-top-name" id="p1-top-name">玩家 1</span>
+                    <span class="player-top-name" id="p1-top-name">P1</span>
+                    <span class="panel-ble-badge waiting" id="p1-ble-badge">🔴 等待藍芽連線</span>
                 </div>
                 <div class="player-core" id="p1-core">
                     <div class="core-ring"></div>
@@ -89,7 +93,8 @@
                 <div class="winner-trophy hidden" id="p2-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
                     <span class="player-role-tag" id="p2-role-tag">🏠 這台電腦</span>
-                    <span class="player-top-name" id="p2-top-name">玩家 2</span>
+                    <span class="player-top-name" id="p2-top-name">P2</span>
+                    <span class="panel-ble-badge waiting" id="p2-ble-badge">🔴 等待藍芽連線</span>
                 </div>
                 <div class="player-core" id="p2-core">
                     <div class="core-ring"></div>
@@ -120,7 +125,8 @@
                 <div class="winner-trophy hidden" id="p3-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
                     <span class="player-role-tag" id="p3-role-tag">🏠 這台電腦</span>
-                    <span class="player-top-name" id="p3-top-name">玩家 3</span>
+                    <span class="player-top-name" id="p3-top-name">P3</span>
+                    <span class="panel-ble-badge waiting" id="p3-ble-badge">🔴 等待藍芽連線</span>
                 </div>
                 <div class="player-core" id="p3-core">
                     <div class="core-ring"></div>
@@ -151,7 +157,8 @@
                 <div class="winner-trophy hidden" id="p4-trophy" aria-label="第一名獎盃">🏆</div>
                 <div class="player-badge-row">
                     <span class="player-role-tag" id="p4-role-tag">🏠 這台電腦</span>
-                    <span class="player-top-name" id="p4-top-name">玩家 4</span>
+                    <span class="player-top-name" id="p4-top-name">P4</span>
+                    <span class="panel-ble-badge waiting" id="p4-ble-badge">🔴 等待藍芽連線</span>
                 </div>
                 <div class="player-core" id="p4-core">
                     <div class="core-ring"></div>
@@ -223,10 +230,10 @@
                 <button type="button" id="lobby-close-btn" class="modal-close-x" title="關閉視窗">✕</button>
             </div>
 
-            <!-- Local Players Count & Name Row -->
+            <!-- Local Players Count & Auto-Name Preview Row -->
             <div class="lobby-section">
                 <div class="lobby-row" style="justify-content:space-between; margin-bottom:8px;">
-                    <span class="lobby-label" id="lobby-players-label" style="margin-bottom:0;">1️⃣ 第一步：這台電腦有幾個人要跳？請點人數並打上名字</span>
+                    <span class="lobby-label" id="lobby-players-label" style="margin-bottom:0;">1️⃣ 第一步：這台電腦有幾個人要跳？（名稱將依藍芽跳繩後 4 碼自動產生）</span>
                     <div class="lobby-count-selector" id="lobby-count-selector">
                         <button type="button" class="lobby-count-btn" data-lobby-count="1">1人</button>
                         <button type="button" class="lobby-count-btn active" data-lobby-count="2">2人</button>
@@ -234,12 +241,7 @@
                         <button type="button" class="lobby-count-btn" data-lobby-count="4">4人</button>
                     </div>
                 </div>
-                <div class="lobby-player-names">
-                    <input type="text" class="lobby-name-input" data-player-idx="1" id="p1-name-input" maxlength="20" placeholder="第 1 位名字（例：小明）">
-                    <input type="text" class="lobby-name-input" data-player-idx="2" id="p2-name-input" maxlength="20" placeholder="第 2 位名字（例：小華）">
-                    <input type="text" class="lobby-name-input hidden" data-player-idx="3" id="p3-name-input" maxlength="20" placeholder="第 3 位名字">
-                    <input type="text" class="lobby-name-input hidden" data-player-idx="4" id="p4-name-input" maxlength="20" placeholder="第 4 位名字">
-                </div>
+                <div class="lobby-player-preview-list" id="lobby-player-preview-list"></div>
             </div>
 
             <!-- Room Controls / Current Room -->
@@ -281,7 +283,6 @@
                         <div class="lobby-meta" id="lobby-current-status">狀態: 等待朋友加入</div>
                     </div>
                     <div class="lobby-row">
-                        <button type="button" id="lobby-ready-btn" class="ble-btn lobby-primary-btn">✓ 我準備好了</button>
                         <button type="button" id="lobby-host-start-btn" class="ble-btn yellow hidden">🚀 開始比賽倒數</button>
                         <button type="button" id="lobby-leave-room-btn" class="ble-btn red">🚪 離開房間</button>
                     </div>
@@ -423,6 +424,7 @@
                 </button>
             </div>
             <div class="guide-ask-footnote">💡 隨時都可以點畫面右上角的「❓ 教學」重新打開喔！</div>
+            <div class="guide-ask-version" id="app-version">v1.1.0</div>
         </div>
     </div>
 
@@ -450,7 +452,7 @@
         </div>
     </div>
 
-    <script type="module" src="game.js"></script>
+    <script type="module" src="game.js?v=1.1.0"></script>
 </body>
 
 </html>

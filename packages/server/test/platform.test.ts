@@ -528,4 +528,50 @@ describe('EduSports V2.0 Competition Server & SDK Integration', () => {
     expect(postAck.ok).toBe(false);
     if (!postAck.ok) expect(postAck.error.code).toBe(ErrorCode.MATCH_NOT_FOUND);
   });
+
+  it('7. Seat index order, in-room BLE rename broadcast, and deviceConnected sync', async () => {
+    const c1 = trackClient(new EduSportsMultiplayer({ serverUrl, modeId: 'multiplayer' }));
+    const c2 = trackClient(new EduSportsMultiplayer({ serverUrl, modeId: 'multiplayer' }));
+    const c3 = trackClient(new EduSportsMultiplayer({ serverUrl, modeId: 'multiplayer' }));
+
+    await c1.connect();
+    await c2.connect();
+    await c3.connect();
+
+    const p1 = await c1.registerLocalPlayer({ displayName: 'P1_AAAA' });
+    const p2 = await c2.registerLocalPlayer({ displayName: 'P1_BBBB' });
+    const p3 = await c3.registerLocalPlayer({ displayName: 'P1_CCCC' });
+
+    const room1 = await c1.createRoom({ gameModeId: 'multiplayer' });
+    expect(room1.players.find((p) => p.playerId === p1.playerId)?.seatIndex).toBe(1);
+
+    const joined2 = await c2.joinRoom(room1.roomCode);
+    expect(joined2.room.players.find((p) => p.playerId === p1.playerId)?.seatIndex).toBe(1);
+    expect(joined2.room.players.find((p) => p.playerId === p2.playerId)?.seatIndex).toBe(2);
+
+    // c2 updates its BLE name in-place and connects BLE device -> c1 receives ROOM_UPDATED
+    const renameUpdate = waitForEvent<RoomSnapshot>(c1, ServerEvents.ROOM_UPDATED);
+    await c2.registerLocalPlayer({
+      playerId: p2.playerId,
+      displayName: 'P2_4A23',
+      deviceId: 'ROPE-4A23',
+    });
+    const afterRename = await renameUpdate;
+    expect(afterRename.players.find((p) => p.playerId === p2.playerId)?.displayName).toBe('P2_4A23');
+
+    const deviceUpdate = waitForEvent<RoomSnapshot>(c1, ServerEvents.ROOM_UPDATED);
+    await c2.updateDeviceStatus({
+      deviceId: 'ROPE-4A23',
+      connectionStatus: 'CONNECTED',
+      assignedPlayerId: p2.playerId,
+    });
+    const afterDevice = await deviceUpdate;
+    expect(afterDevice.players.find((p) => p.playerId === p2.playerId)?.deviceConnected).toBe(true);
+
+    // c1 leaves -> c2 keeps seatIndex 2; c3 joins and takes vacated seatIndex 1
+    await c1.leaveRoom();
+    const joined3 = await c3.joinRoom(room1.roomCode);
+    expect(joined3.room.players.find((p) => p.playerId === p2.playerId)?.seatIndex).toBe(2);
+    expect(joined3.room.players.find((p) => p.playerId === p3.playerId)?.seatIndex).toBe(1);
+  });
 });
